@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { Digest, Month, PulledArticle, SiteIndex } from "../../shared/types.ts";
+import type { Digest, Latest, Month, PulledArticle, SiteIndex } from "../../shared/types.ts";
 import * as archive from "../src/archive.ts";
 import { Failure, articleId, dayDir, loadConfig, writeJson, zoned } from "../src/common.ts";
 import * as digest from "../src/digest.ts";
@@ -143,6 +143,22 @@ test("a daily run: pull, digest, archive, index", async () => {
   fs.rmSync(path.join(dayDir(dir("data"), d.date), "alice.json"));
   indexer.run(config);
   assert.ok(!fs.existsSync(path.join(dayDir(dir("web/data/days"), d.date), "alice.json")));
+});
+
+test("latest.json points each person at their newest digest", () => {
+  const put = (date: string, user: string) => writeJson(path.join(dayDir(dir("data"), date), `${user}.json`), {
+    user, date, generated_at: `${date}T06:00:00Z`, summary: "s", highlights: [], sections: [], articles: {},
+  });
+  put("2026-09-26", "alice");
+  put("2026-09-26", "bob");
+  put("2026-09-27", "alice"); // bob failed on the 27th
+  indexer.run(loadConfig());
+  const latest = read<Latest>(dir("web/data/latest.json"));
+  assert.deepEqual(latest.digests, {
+    alice: { date: "2026-09-27", generated_at: "2026-09-27T06:00:00Z", path: "days/2026/09/27/alice.json" },
+    bob: { date: "2026-09-26", generated_at: "2026-09-26T06:00:00Z", path: "days/2026/09/26/bob.json" },
+  });
+  for (const d of Object.values(latest.digests)) assert.ok(fs.existsSync(path.join(dir("web/data"), d.path)));
 });
 
 test("the pull window continues from the previous digest, up to the cap", () => {

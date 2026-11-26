@@ -3,20 +3,26 @@
 //     <web>/data/index.json                    people, months, the latest weather and markets, links, clocks, holidays
 //     <web>/data/months/YYYY-MM.json           each day of the month
 //     <web>/data/days/YYYY/MM/DD/<user>.json   the digests, copied
+//     <web>/data/latest.json                   each person's newest digest, for other readers
 //
 // By default only the latest month is rebuilt; `--all` rebuilds every month.
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Digest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
+import type { Digest, Latest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
 import { type Config, dashboardFor, dayDir, days, dirs, log, now, ordered, readJson, writeJson } from "./common.ts";
+
+/** The people with a digest in a day's directory. */
+function digestUsers(directory: string): string[] {
+  return fs.readdirSync(directory)
+    .filter((n) => n.endsWith(".json") && n !== "weather.json" && n !== "markets.json")
+    .map((n) => n.slice(0, -".json".length));
+}
 
 function dayEntry(config: Config, date: string): Month["days"][number] {
   const directory = dayDir(dirs.data, date);
   const weather = readJson<Weather>(path.join(directory, "weather.json"));
-  const names = fs.readdirSync(directory)
-    .filter((n) => n.endsWith(".json") && n !== "weather.json" && n !== "markets.json")
-    .map((n) => n.slice(0, -".json".length));
+  const names = digestUsers(directory);
   const digests: Month["days"][number]["digests"] = {};
   for (const user of ordered(config, names)) {
     const d = readJson<Digest>(path.join(directory, `${user}.json`))!;
@@ -120,5 +126,17 @@ export function run(config: Config, rebuildAll = false): void {
     dashboards: Object.fromEntries(Object.keys(config.users).map((u) => [u, dashboardFor(config, u)])),
   };
   writeJson(path.join(data, "index.json"), index, undefined);
+
+  // Last, so every digest it points at is already in place.
+  const latest: Latest = { generated_at: index.generated_at, digests: {} };
+  for (const date of [...allDays].reverse()) {
+    for (const user of digestUsers(dayDir(dirs.data, date))) {
+      if (latest.digests[user]) continue;
+      const d = readJson<Digest>(path.join(dayDir(dirs.data, date), `${user}.json`))!;
+      latest.digests[user] = { date, generated_at: d.generated_at, path: `days/${date.replaceAll("-", "/")}/${user}.json` };
+    }
+  }
+  latest.digests = Object.fromEntries(ordered(config, Object.keys(latest.digests)).map((u) => [u, latest.digests[u]!]));
+  writeJson(path.join(data, "latest.json"), latest);
   log("index", `${months.length} months, rebuilt ${rebuild.size}`);
 }

@@ -119,6 +119,13 @@ export interface SiteIndex {
   }>;
 }
 
+/** `data/latest.json` on the website: each person's newest digest (9.1). */
+export interface Latest {
+  generated_at: string;
+  /** `path` is relative to latest.json. */
+  digests: Record<string, { date: string; generated_at: string; path: string }>;
+}
+
 /** `data/months/YYYY-MM.json` on the website (9.1). */
 export interface Month {
   version: 1;

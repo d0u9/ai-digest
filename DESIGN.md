@@ -514,6 +514,7 @@ each digest, so gaps can be checked.
     index.json               people, months, latest day, latest weather and markets
     months/2026-09.json      each day of the month: weather, per-person counts and summaries
     days/2026/09/27/alice.json   copied from the data repository
+    latest.json              each person's newest digest, for readers other than the site
 ```
 
 `index.json`:
@@ -563,6 +564,30 @@ each digest, so gaps can be checked.
   data repository, for a format upgrade or a repair.
 - Each file is written to a temporary name and renamed into place, so a
   browser never reads half a file.
+
+`latest.json` is the interface for other programs, such as a data hub that
+picks up each new digest. They read only `latest.json` and the day files it
+points at; `index.json` and `months/` belong to the site and may change with
+it.
+
+```json
+{
+  "generated_at": "…",
+  "digests": {
+    "alice": {"date": "2026-09-27", "generated_at": "…", "path": "days/2026/09/27/alice.json"},
+    "bob": {"date": "2026-09-26", "generated_at": "…", "path": "days/2026/09/26/bob.json"}
+  }
+}
+```
+
+- Each person points at their own newest digest: someone whose run failed
+  today still points at the previous one. `path` is relative to
+  `latest.json`.
+- A reader compares each person's `generated_at` with the one it saw last to
+  find new digests, including a rerun on the same date.
+- It is written after everything else, so every file it names exists.
+- It carries no version. A change to it is made in its readers at the same
+  time.
 
 ### 9.2 Pages
 
