@@ -71,7 +71,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  process.env = saved;
+  // Restore in place: a replaced process.env is a plain object that child
+  // processes no longer search for commands, so a later test's fake codex
+  // would lose to the real one on the original PATH.
+  for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+  Object.assign(process.env, saved);
   fs.rmSync(root, { recursive: true, force: true });
 });
 
