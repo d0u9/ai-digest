@@ -19,14 +19,15 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Article, Digest, Markets, PulledArticle, Weather } from "../../shared/types.ts";
+import type { Article, Digest, PulledArticle, StoredMarkets, Weather } from "../../shared/types.ts";
 import { fetchMarkets } from "./markets.ts";
 import {
   everything,
-  ASSETS, type Config, Failure, type Moment, type Place, VERSION, dayDir, dirs, log, now,
+  ASSETS, type Config, Failure, type Moment, type Place, VERSION, dirs, log, now,
   readJson, readJsonl, readText, sha256, userOrFail, writeAtomic, writeJson, writeJsonl,
 } from "./common.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
+import { readStoredMarkets, readWeather } from "./store.ts";
 
 /** What codex answers, as schema.json constrains it. */
 export interface Answer {
@@ -210,11 +211,11 @@ export async function fetchWeather(places: Place[], moment: Moment): Promise<Wea
   }
 }
 
-/** The day's saved copy of a file, from the spool or the data repository. */
-function today<T extends { date: string }>(name: string, moment: Moment): T | null {
+/** The day's saved copy, from the spool or the data repository. */
+function today<T extends { date: string }>(name: string, moment: Moment, stored: (date: string) => T | null): T | null {
   const spooled = readJson<T>(path.join(dirs.spool, name));
   if (spooled?.date === moment.date) return spooled;
-  return readJson<T>(path.join(dayDir(dirs.data, moment.date), name));
+  return stored(moment.date);
 }
 
 /**
@@ -225,7 +226,7 @@ function today<T extends { date: string }>(name: string, moment: Moment): T | nu
 async function weather(config: Config, moment: Moment): Promise<void> {
   const places = everything(config).weather;
   if (!places.length) return;
-  const have = today<Weather>("weather.json", moment);
+  const have = today<Weather>("weather.json", moment, readWeather);
   const known = new Set(have?.places.map((p) => `${p.name}@${p.latitude},${p.longitude}`));
   if (have && places.every((p) => known.has(`${p.name}@${p.latitude},${p.longitude}`))) return;
   const spooled = path.join(dirs.spool, "weather.json");
@@ -237,7 +238,7 @@ async function weather(config: Config, moment: Moment): Promise<void> {
 async function markets(config: Config, moment: Moment): Promise<void> {
   const wanted = everything(config).markets;
   if (!wanted.rates.length && !wanted.quotes.length) return;
-  const have = today<Markets>("markets.json", moment);
+  const have = today<StoredMarkets>("markets.json", moment, readStoredMarkets);
   const rates = new Set(have?.rates.map((r) => `${r.base}/${r.quote}`));
   const quotes = new Set(have?.quotes.map((q) => q.symbol));
   if (have && wanted.rates.every((r) => rates.has(`${r.base}/${r.quote}`))

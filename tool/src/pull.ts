@@ -15,11 +15,12 @@
 import path from "node:path";
 import { decodeHTML } from "entities";
 import { Parser } from "htmlparser2";
-import type { Digest, Window } from "../../shared/types.ts";
+import type { Window } from "../../shared/types.ts";
 import {
-  type Config, Failure, articleId, dayDir, days, dirs, duration, log, now, readJson, readText,
+  type Config, Failure, articleId, dirs, duration, log, now, readJson, readText,
   site, userOrFail, writeJson, writeJsonl, zoned,
 } from "./common.ts";
+import { digestDates, readStoredDigest } from "./store.ts";
 
 const READING_LIST = "user/-/state/com.google/reading-list";
 const READ_STATE = "user/-/state/com.google/read";
@@ -178,10 +179,10 @@ export function isSkipped(item: Item, article: { feed: string; url: string }, sk
  * today already has one; with no previous digest, `since` before now. Never
  * further back than `max_window`.
  */
-export function pullWindow(config: Config, user: string, dataDir: string, nowMs: number, today: string): number {
+export function pullWindow(config: Config, user: string, nowMs: number, today: string): number {
   let start: number | null = null;
-  for (const day of days(dataDir).reverse()) {
-    const span = readJson<Digest>(path.join(dayDir(dataDir, day), `${user}.json`))?.run?.window;
+  for (const day of digestDates().reverse()) {
+    const span = readStoredDigest(day, user)?.run?.window;
     if (!span?.to) continue;
     start = Date.parse(day === today ? span.from : span.to);
     break;
@@ -206,7 +207,7 @@ export async function run(config: Config, user: string, source?: Source): Promis
   const settings = userOrFail(config, user);
   if (!config.freshrss.url && !source) throw new Failure("config: freshrss.url is not set");
   const moment = now(config);
-  const start = pullWindow(config, user, dirs.data, moment.ms, moment.date);
+  const start = pullWindow(config, user, moment.ms, moment.date);
   const from = zoned(start, config.timezone).iso;
 
   const client = source ?? new Client(config.freshrss.url!, config.freshrss.timeout);

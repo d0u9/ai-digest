@@ -13,8 +13,10 @@ import * as archive from "../src/archive.ts";
 import { Failure, articleId, dayDir, loadConfig, writeJson, zoned } from "../src/common.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
+import * as migrate from "../src/migrate.ts";
 import * as notify from "../src/notify.ts";
 import * as pull from "../src/pull.ts";
+import * as store from "../src/store.ts";
 
 const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -127,6 +129,12 @@ test("archive --no-push commits locally and leaves the remote alone", async () =
   assert.doesNotMatch(remote.stdout, /alice/);
 });
 
+/** A file of one kind in the data repository, `<kind>/YYYY/MM/DD/<name>`
+ * for a date, or `<kind>/<rest>/<name>` for anything else. */
+function inRepo(kind: string, date: string, name: string): string {
+  return path.join(dir("data"), kind, ...date.split("-"), name);
+}
+
 /** What the code under test writes to stderr while fn runs. */
 async function stderrOf(fn: () => Promise<unknown>): Promise<string> {
   const write = process.stderr.write.bind(process.stderr);
@@ -163,7 +171,11 @@ test("a daily run: pull, digest, archive, index", async () => {
   assert.ok(prompt.indexOf("- World") < prompt.indexOf("Prefer local news."));
 
   archive.run(config);
-  assert.ok(fs.existsSync(path.join(dayDir(dir("data"), d.date), "alice.json")));
+  const stored = read<Digest>(inRepo("digests", d.date, "alice.json"));
+  assert.equal(stored.articles, undefined);
+  const rows = (file: string) => fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(rows(inRepo("articles", d.date.slice(0, 7), `${d.date.slice(8)}.jsonl`)).length, 3);
+  assert.deepEqual(rows(inRepo("pulls", d.date, "alice.jsonl")).map((r) => r.status), ["selected", "selected", "skipped"]);
   assert.ok(!fs.existsSync(dir("spool/alice.json")));
   const log = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
   assert.match(log.stdout, /alice 2/);
@@ -174,16 +186,18 @@ test("a daily run: pull, digest, archive, index", async () => {
   const month = read<Month>(dir(`web/data/months/${d.date.slice(0, 7)}.json`));
   assert.deepEqual(month.users, ["alice"]);
   assert.equal(month.days[0]!.digests.alice!.top, "Story 1");
+  const site = read<Digest>(path.join(dayDir(dir("web/data/days"), d.date), "alice.json"));
+  assert.deepEqual(Object.keys(site.articles).sort(), Object.keys(d.articles).sort());
 
   // A digest deleted from the data repository leaves the site too.
-  fs.rmSync(path.join(dayDir(dir("data"), d.date), "alice.json"));
+  fs.rmSync(inRepo("digests", d.date, "alice.json"));
   indexer.run(config);
   assert.ok(!fs.existsSync(path.join(dayDir(dir("web/data/days"), d.date), "alice.json")));
 });
 
 test("latest.json points each person at their newest digest", () => {
-  const put = (date: string, user: string) => writeJson(path.join(dayDir(dir("data"), date), `${user}.json`), {
-    user, date, generated_at: `${date}T06:00:00Z`, summary: "s", highlights: [], sections: [], articles: {},
+  const put = (date: string, user: string) => writeJson(inRepo("digests", date, `${user}.json`), {
+    user, date, generated_at: `${date}T06:00:00Z`, summary: "s", highlights: [], sections: [],
   });
   put("2026-09-26", "alice");
   put("2026-09-26", "bob");
@@ -202,12 +216,12 @@ test("the pull window continues from the previous digest, up to the cap", () => 
   const now = Math.floor(Date.now() / 1000) * 1000;
   const yesterday = zoned(now - 86400_000, "UTC");
   const end = zoned(now - 20 * 3600_000, "UTC");
-  writeJson(path.join(dayDir(dir("data"), yesterday.date), "bob.json"),
+  writeJson(inRepo("digests", yesterday.date, "bob.json"),
     { run: { window: { from: yesterday.iso, to: end.iso } } });
   const today = zoned(now, "UTC").date;
-  assert.equal(pull.pullWindow(config, "bob", dir("data"), now, today), end.ms);
+  assert.equal(pull.pullWindow(config, "bob", now, today), end.ms);
   const later = now + 30 * 86400_000;
-  assert.equal(pull.pullWindow(config, "bob", dir("data"), later, "2099-01-01"), later - 7 * 86400_000);
+  assert.equal(pull.pullWindow(config, "bob", later, "2099-01-01"), later - 7 * 86400_000);
 });
 
 test("notify POSTs once and fails on an error status", async () => {
@@ -226,4 +240,39 @@ test("notify POSTs once and fails on an error status", async () => {
     server.close();
   }
   assert.deepEqual(seen, ["POST /ok", "POST /bad"]);
+});
+
+test("markets keep the day's values; the history is read back from the days before", () => {
+  const day = (date: string, value: number) => store.putMarkets({
+    version: 1, date, fetched_at: `${date}T06:00:00Z`,
+    rates: [{ base: "EUR", quote: "USD", as_of: date, value, history: [{ date: "2000-01-01", value: 9 }] }],
+    quotes: [],
+  });
+  day("2026-09-26", 1.1);
+  day("2026-09-27", 1.2);
+  assert.equal(read<{ rates: object[] }>(inRepo("markets", "2026-09", "27.json")).rates.some((r) => "history" in r), false);
+  assert.deepEqual(store.readMarkets("2026-09-27")!.rates[0]!.history,
+    [{ date: "2026-09-26", value: 1.1 }, { date: "2026-09-27", value: 1.2 }]);
+});
+
+test("migrate splits the old day directories into one tree per kind", () => {
+  const old = path.join(dayDir(dir("data"), "2026-09-27"));
+  const article = { title: "Story 1", url: "https://news.example/1", feed: "news.example", site: "news.example", published: "p" };
+  writeJson(path.join(old, "alice.json"), {
+    version: 1, user: "alice", date: "2026-09-27", generated_at: "g", run: {}, stats: { sent: 2, selected: 1 },
+    summary: "s", highlights: [], sections: [{ title: "Other", summary: "", items: [{ article: "a1", note: "n" }] }],
+    articles: { a1: article },
+  });
+  fs.writeFileSync(path.join(old, "alice.pulled.jsonl"),
+    [{ article: "a1", ...article, author: "x", status: "selected" }, { article: "a2", ...article, author: "", status: "dropped" }]
+      .map((r) => JSON.stringify(r) + "\n").join(""));
+  writeJson(path.join(old, "weather.json"), { version: 1, date: "2026-09-27", places: [] });
+  migrate.run();
+  assert.ok(!fs.existsSync(path.join(dir("data"), "2026")));
+  assert.deepEqual(store.readDigest("2026-09-27", "alice")!.articles, { a1: article });
+  assert.deepEqual(store.readPulls("2026-09-27", "alice").map((r) => r.status), ["selected", "dropped"]);
+  assert.equal(store.readWeather("2026-09-27")!.date, "2026-09-27");
+  const log = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
+  assert.match(log.stdout, /migrate 1 days/);
+  migrate.run(); // nothing left: no second commit, no error
 });

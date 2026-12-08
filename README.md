@@ -24,7 +24,7 @@ ai-digest archive [--no-push] commit the spool to the data repository and push
 ai-digest index [--all]       generate the website's data from the data repository
 ai-digest notify --url U      POST to U that data/latest.json may have changed
 ai-digest publish-web         copy the pages into the web root
-ai-digest import --from DIR   convert the first version's digests
+ai-digest migrate             convert the data repository to one tree per kind
 ai-digest --version
 ```
 

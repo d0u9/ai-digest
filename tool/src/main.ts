@@ -8,8 +8,8 @@ import { parseArgs } from "node:util";
 import * as archive from "./archive.ts";
 import { Failure, VERSION, loadConfig } from "./common.ts";
 import * as digest from "./digest.ts";
-import * as importer from "./import.ts";
 import * as indexer from "./indexer.ts";
+import * as migrate from "./migrate.ts";
 import * as notify from "./notify.ts";
 import * as publishWeb from "./publish-web.ts";
 import * as pull from "./pull.ts";
@@ -22,7 +22,7 @@ const USAGE = `usage: ai-digest <command> [options]
   index [--all]       generate the website's data from the data repository
   notify --url U      POST to U that data/latest.json may have changed
   publish-web         copy the pages into the web root
-  import --from DIR   convert the first version's digests
+  migrate             convert the data repository to one tree per kind
   --version`;
 
 export async function main(argv: string[]): Promise<void> {
@@ -36,13 +36,12 @@ export async function main(argv: string[]): Promise<void> {
     options: {
       user: { type: "string" },
       all: { type: "boolean", default: false },
-      from: { type: "string" },
       url: { type: "string" },
       "no-push": { type: "boolean", default: false },
     },
     strict: true,
   });
-  const need = (name: "user" | "from" | "url"): string => {
+  const need = (name: "user" | "url"): string => {
     const value = values[name];
     if (!value) throw new Failure(`--${name} is required`);
     return value;
@@ -55,11 +54,7 @@ export async function main(argv: string[]): Promise<void> {
     case "index": return indexer.run(loadConfig(), values.all);
     case "notify": return notify.run(need("url"));
     case "publish-web": return publishWeb.run();
-    case "import": {
-      const source = need("from");
-      loadConfig();
-      return importer.run(source);
-    }
+    case "migrate": return migrate.run();
     default:
       throw new Failure(`unknown command ${JSON.stringify(command ?? "")}\n${USAGE}`);
   }

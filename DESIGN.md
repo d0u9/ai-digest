@@ -69,10 +69,12 @@ ai-digest/
       pull.ts          fetch articles from FreshRSS
       digest.ts        call codex; fetch the weather
       markets.ts       fetch the exchange rates and quotes
+      store.ts         the data repository's layout, read and written only here (5.1)
       archive.ts       write to the data repository and push
       indexer.ts       generate the website's data from the data repository
       publish-web.ts   copy the page files into the web root
-      import.ts        convert the first version's digests (11)
+      notify.ts        tell a reader such as n8n that latest.json may have changed
+      migrate.ts       convert a data repository in the earlier layout (11)
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
@@ -93,27 +95,31 @@ place GitHub looks for workflows.
 
 ```
 ai-digest-data/
-  README.md                    format notes, pointing at this document
-  prompts/<sha256>.md          every distinct prompt ever sent, once each
-  2026/09/27/
-    weather.json               the day's weather, shared by everyone
-    markets.json               the day's exchange rates and quotes, likewise
-    alice.json                 alice's digest for the day
-    alice.pulled.jsonl         every article pulled for alice that day (metadata)
-    bob.json
-    bob.pulled.jsonl
-  2026/09/28/
-    ...
+  README.md                       format notes, pointing at this document
+  articles/2026/09/27.jsonl       every article pulled that day, once (5.4)
+  pulls/2026/09/27/alice.jsonl    what became of each article in alice's run (5.4)
+  digests/2026/09/27/alice.json   alice's digest, articles by ID (5.2)
+  weather/2026/09/27.json         the day's weather, shared by everyone (5.3)
+  markets/2026/09/27.json         the day's rates and quotes, likewise (5.3)
+  prompts/<sha256>.md             every distinct prompt ever sent, once each
 ```
 
+- One tree per kind of data, each fact written once. They are joined by
+  keys, never by copies: the **date** (every kind), the **person** (pulls
+  and digests), the **article ID** (articles, pulls and digests; 5.5), the
+  **prompt hash** (a digest's `run.prompt_sha256` and `prompts/`), and a
+  quote's **symbol** or a rate's **base/quote** (markets).
 - Directories go by `year/month/day`, so no level grows large.
-- Only raw data. The website's indexes and month files are derived and are
-  not committed here.
-- One digest file per person per day. Running the same day again overwrites
-  it; the earlier version stays in git history.
+- Only raw data. The website's indexes, month files and digests joined with
+  their articles are derived by `index` and are not committed here.
+- `tool/src/store.ts` is the only code that knows this layout; every command
+  reads and writes the repository through it.
+- One digest and one pull list per person per day. Running the same day
+  again replaces them; the earlier version stays in git history. An article
+  already in the day's `articles/` file keeps its line.
 - The date is the date at the moment of the run, in the configured time zone.
 
-### 5.2 Digest: `<user>.json`
+### 5.2 Digest: `digests/YYYY/MM/DD/<user>.json`
 
 ```json
 {
@@ -140,15 +146,6 @@ ai-digest-data/
       "items": [{"article": "a91c0e5b7d2f", "note": "a sentence or two"}]
     }
   ],
-  "articles": {
-    "a91c0e5b7d2f": {
-      "title": "Example 1.0 released",
-      "url": "https://example.com/example-1-0",
-      "feed": "Example News",
-      "site": "example.com",
-      "published": "2026-09-26T21:04:00Z"
-    }
-  }
 }
 ```
 
@@ -159,11 +156,13 @@ ai-digest-data/
 - `prompt_sha256`: the hash of the full prompt actually sent for this person
   (shared plus personal). The prompt itself is stored as
   `prompts/<sha256>.md`, once per distinct text.
-- `articles`: only the selected ones, those referenced from `sections` or
-  `highlights`. The website reads this file, so it must stay small.
+- Articles appear by ID only; their metadata is in that day's `articles/`
+  file. The website's copy (9.1), and the spool's, carry an `articles` map
+  of only the selected ones, joined in by `index`, so the page reads one
+  small file.
 - Article IDs: 5.5.
 
-### 5.3 Weather: `weather.json`
+### 5.3 Weather and markets: `weather/` and `markets/`
 
 ```json
 {
@@ -189,7 +188,8 @@ ai-digest-data/
 - When the fetch fails, the file is not written: that day has no weather and
   everything else proceeds.
 
-`markets.json` is kept the same way, one per day, fetched by the first run:
+`markets/YYYY/MM/DD.json` is kept the same way, one per day, fetched by the
+first run, with the day's values only:
 
 ```json
 {
@@ -197,21 +197,22 @@ ai-digest-data/
   "date": "2026-09-27",
   "fetched_at": "2026-09-27T07:30:05+02:00",
   "rates": [
-    {"base": "EUR", "quote": "USD", "as_of": "2026-09-25", "value": 1.1403,
-     "history": [{"date": "2026-08-25", "value": 1.1321}, "…"]}
+    {"base": "EUR", "quote": "USD", "as_of": "2026-09-25", "value": 1.1403}
   ],
   "quotes": [
     {"name": "Example Index", "symbol": "^XYZ", "currency": "USD",
-     "as_of": "2026-09-26T20:00:00.000Z", "value": 7743.41, "previous_close": 7704.13,
-     "history": ["…"]}
+     "as_of": "2026-09-26T20:00:00.000Z", "value": 7743.41, "previous_close": 7704.13}
   ]
 }
 ```
 
 - Rates come from Frankfurter (the European Central Bank's reference rates,
   published on working days), quotes from Yahoo Finance's chart endpoint;
-  neither needs a key. `history` is about a month of daily values, for a trend
-  line.
+  neither needs a key.
+- The trend line's `history` is not stored: each day would repeat the month
+  before it. `index` rebuilds it from the stored days, the last 31 of them,
+  joined by symbol or base/quote, and the website's `index.json` carries it.
+  A rate or quote added to the configuration starts with a short line.
 - An item that cannot be had is left out; with none at all, the file is not
   written.
 - The website replaces the saved rates with current ones from Frankfurter,
@@ -222,16 +223,26 @@ ai-digest-data/
   `session` is the day's regular session; a live quote inside it, with a
   price from the last half hour, is marked as trading.
 
-### 5.4 Every pulled article: `<user>.pulled.jsonl`
+### 5.4 Pulled articles: `articles/` and `pulls/`
 
-One line per article, including those skipped or not selected:
+`articles/YYYY/MM/DD.jsonl`, one line per article pulled that day by anyone,
+sorted by ID:
 
 ```json
-{"article": "a91c0e5b7d2f", "title": "…", "url": "…", "feed": "…", "site": "…", "published": "…", "author": "…", "status": "selected"}
+{"article": "a91c0e5b7d2f", "title": "…", "url": "…", "feed": "…", "site": "…", "published": "…", "author": "…"}
+```
+
+`pulls/YYYY/MM/DD/<user>.jsonl`, one line per article in that person's run,
+including those skipped or not selected:
+
+```json
+{"article": "a91c0e5b7d2f", "status": "selected"}
 ```
 
 - `status`: `selected` (in the digest), `dropped` (sent to codex, not
   chosen), or `skipped` (removed by `skip_feeds`, never sent).
+- An article two people pulled is one line in `articles/`, and one line in
+  each person's pull list.
 - No article bodies. They are other sites' content, which raises copyright
   concerns, and they would make the data ten times larger; the link fetches
   them again when needed.
@@ -239,8 +250,10 @@ One line per article, including those skipped or not selected:
   feed produces.
 - The website does not read these files.
 
-Size estimate: about 200 articles per person per day at about 300 bytes each,
-roughly 60 KB; two people for a year, about 45 MB. Git handles that easily.
+Size: in practice about 1,000 articles per person per day, about 300 KB of
+metadata a day for one person when it was kept per person. Shared and
+without the status, `articles/` is roughly half that for two people with
+overlapping feeds; git compresses it to about a sixth.
 
 ### 5.5 Article IDs
 
@@ -270,13 +283,17 @@ importing anything:
 ```sql
 -- how many articles alice's digests put in each section
 SELECT s.title, count(*) AS n
-FROM read_json('ai-digest-data/*/*/*/alice.json') d,
+FROM read_json('ai-digest-data/digests/*/*/*/alice.json') d,
      unnest(d.sections) AS t(s), unnest(s.items)
 GROUP BY 1 ORDER BY n DESC;
 
--- per feed: articles pulled and articles selected
-SELECT feed, count(*) AS pulled, count(*) FILTER (status = 'selected') AS selected
-FROM read_json('ai-digest-data/*/*/*/*.pulled.jsonl')
+-- per feed: articles pulled and articles selected, joined by article ID
+SELECT a.feed, count(*) AS pulled, count(*) FILTER (p.status = 'selected') AS selected
+FROM read_json('ai-digest-data/pulls/*/*/*/*.jsonl', filename = true) p
+JOIN read_json('ai-digest-data/articles/*/*/*.jsonl', filename = true) a
+  ON a.article = p.article
+ AND regexp_extract(a.filename, '(\d{4}/\d{2}/\d{2})', 1)
+   = regexp_extract(p.filename, '(\d{4}/\d{2}/\d{2})', 1)
 GROUP BY 1 ORDER BY pulled DESC;
 ```
 
@@ -345,7 +362,7 @@ The deployment renders one directory and bind-mounts it read-only at
 - A person may also have their own `weather`, `links`, `clocks`, `holidays`
   and `markets`, in the same form as the shared ones; each part left out is
   the shared one. The index carries every person's resolved dashboard in
-  `dashboards`. The day's `weather.json` and `markets.json` hold everyone's
+  `dashboards`. The day's weather and markets files hold everyone's
   places, rates and quotes, fetched once; the page keeps the person's. A run
   that finds one missing from the day's file fetches the file again.
 - The order of the keys in `users` is the default order of people on the
@@ -448,11 +465,12 @@ mounts and network it needs:
 | Command | Does | Network | Mounts |
 |---|---|---|---|
 | `pull --user U` | fetch articles, mark `skip_feeds`, write JSON Lines | internal (to FreshRSS) | config, U's FreshRSS password, data clone (read-only, for the window) |
-| `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login |
+| `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login, data clone (read-only, for the day's weather and markets) |
 | `archive` | write to the data repository, commit, push | internet (to GitHub) | config, data clone, deploy key |
 | `index` | generate the website's data from the data repository | none | data clone (read-only), web root |
 | `publish-web` | copy `/app/web` into the web root | none | web root |
 | `notify` | empty POST to a reader that `latest.json` may have changed | the reader's network only | none |
+| `migrate` | convert a data repository in the earlier layout (11) | none | data clone |
 
 Steps pass files through a spool directory, so each one can be
 inspected when something goes wrong.
@@ -520,7 +538,7 @@ each digest, so gaps can be checked.
   data/
     index.json               people, months, latest day, latest weather and markets
     months/2026-09.json      each day of the month: weather, per-person counts and summaries
-    days/2026/09/27/alice.json   copied from the data repository
+    days/2026/09/27/alice.json   the digest joined with its articles (5.2)
     latest.json              each person's newest digest, for readers other than the site
 ```
 
@@ -533,7 +551,7 @@ each digest, so gaps can be checked.
   "users": ["alice", "bob"],
   "months": [{"month": "2026-09", "days": 27, "users": ["alice", "bob"]}],
   "latest": {"date": "2026-09-27", "weather": {"…": "that day's weather.json"},
-             "markets": {"…": "the latest markets.json"}},
+             "markets": {"…": "the latest markets, history rebuilt (5.3)"}},
   "markets": {"rates": ["…"], "quotes": ["…"]},
   "links": [{"title": "Rates", "items": [{"name": "…", "url": "…"}]}],
   "clocks": [{"name": "…", "timezone": "…"}],
@@ -656,16 +674,22 @@ by the deploying user. It is never put in an image or in any repository.
 
 ## 11. Migration
 
-1. Create the data repository, private, and add a deploy key generated on the
-   host.
-2. The new version has an `import` command. It reads the first version's
-   `<web root>/<user>/<date>/digest.json` files, converts them to 5.2 and
-   5.3, writes them to the data repository, and makes one commit. Old data
-   has no `run`, no `stats.pulled` and no `pulled.jsonl`: those stay empty,
-   and `version` is still 1.
-3. Deploy the new version; `index --all` generates the website's data.
-4. Once the website is confirmed, delete the old per-person HTML directories.
-5. Remove the old programs and templates from the deployment configuration.
+Data repositories written before 5.1 kept one directory per day with
+everything in it: `YYYY/MM/DD/<user>.json` with the articles' metadata
+inside, `<user>.pulled.jsonl` with the metadata again plus the status, and
+`weather.json` and `markets.json`, the latter with a month of history each
+day. `migrate` converts such a repository once:
+
+1. Each old day is written through `store.ts`: the digest without its
+   articles, the articles of the digest and of the pull list merged into the
+   day's `articles/` file, the statuses into `pulls/`, the weather, and the
+   markets without their history.
+2. The old day directories are removed, and the result is one commit, which
+   the next `archive` pushes.
+3. With no old day left, it does nothing, so a deployment may run it on
+   every install until every host has converted; then it is removed.
+
+Readers know only the layout in 5.1.
 
 ## 12. Later
 

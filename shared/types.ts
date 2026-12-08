@@ -12,11 +12,25 @@ export interface Article {
   published: string;
 }
 
-/** One line of `<user>.pulled.jsonl` (5.4). */
-export interface PulledArticle extends Article {
+/** One line of `articles/YYYY/MM/DD.jsonl` (5.4): an article pulled that
+ * day, once, whoever pulled it. `article` is its ID (5.5). */
+export interface ArticleRow extends Article {
   article: string;
   author: string;
-  status: "selected" | "dropped" | "skipped";
+}
+
+export type PullStatus = "selected" | "dropped" | "skipped";
+
+/** One line of `pulls/YYYY/MM/DD/<user>.jsonl` (5.4): what became of an
+ * article in one person's run. Its metadata is in that day's articles. */
+export interface PullRow {
+  article: string;
+  status: PullStatus;
+}
+
+/** A pulled article with its status, as digest leaves it in the spool. */
+export interface PulledArticle extends ArticleRow {
+  status: PullStatus;
 }
 
 export interface Window {
@@ -24,7 +38,9 @@ export interface Window {
   to: string;
 }
 
-/** `<user>.json` (5.2). */
+/** A digest with the metadata of the articles it refers to: the spool's
+ * `<user>.json` and the website's `days/YYYY/MM/DD/<user>.json`. The data
+ * repository keeps it as a StoredDigest, its articles in articles/. */
 export interface Digest {
   version: 1;
   user: string;
@@ -48,6 +64,10 @@ export interface Digest {
   }[];
   articles: Record<string, Article>;
 }
+
+/** `digests/YYYY/MM/DD/<user>.json` (5.2): a digest without its articles'
+ * metadata, which articles/ keeps, joined by article ID. */
+export type StoredDigest = Omit<Digest, "articles">;
 
 export interface DailyWeather {
   code: number;
@@ -81,8 +101,10 @@ export interface MarketsConfig {
 /** One value a day, oldest first. */
 export type Series = { date: string; value: number }[];
 
-/** `markets.json` (5.3): the rates and quotes when the day's digest ran,
- * each with the month before it for a trend line. */
+/** The rates and quotes when the day's digest ran, each with the month
+ * before it for a trend line: the spool's `markets.json`, and the website's.
+ * The data repository keeps the day's values only (StoredMarkets); `index`
+ * rebuilds the history from the days before. */
 export interface Markets {
   version: 1;
   date: string;
@@ -99,6 +121,12 @@ export interface Markets {
     /** The regular session of the day the quote is from, when Yahoo gives it. */
     session?: { start: string; end: string };
   }[];
+}
+
+/** `markets/YYYY/MM/DD.json` (5.3): the day's values, without history. */
+export interface StoredMarkets extends Omit<Markets, "rates" | "quotes"> {
+  rates: Omit<Markets["rates"][number], "history">[];
+  quotes: Omit<Markets["quotes"][number], "history">[];
 }
 
 /** `data/index.json` on the website (9.1). */

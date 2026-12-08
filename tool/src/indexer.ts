@@ -2,30 +2,22 @@
 //
 //     <web>/data/index.json                    people, months, the latest weather and markets, links, clocks, holidays
 //     <web>/data/months/YYYY-MM.json           each day of the month
-//     <web>/data/days/YYYY/MM/DD/<user>.json   the digests, copied
+//     <web>/data/days/YYYY/MM/DD/<user>.json   the digests, joined with their articles
 //     <web>/data/latest.json                   each person's newest digest, for other readers
 //
 // By default only the latest month is rebuilt; `--all` rebuilds every month.
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Digest, Latest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
-import { type Config, dashboardFor, dayDir, days, dirs, log, now, ordered, readJson, writeJson } from "./common.ts";
-
-/** The people with a digest in a day's directory. */
-function digestUsers(directory: string): string[] {
-  return fs.readdirSync(directory)
-    .filter((n) => n.endsWith(".json") && n !== "weather.json" && n !== "markets.json")
-    .map((n) => n.slice(0, -".json".length));
-}
+import type { Latest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
+import { type Config, dashboardFor, dayDir, dirs, log, now, ordered, readJson, writeJson } from "./common.ts";
+import { allDates, digestUsers, readDigest, readMarkets, readStoredDigest, readWeather } from "./store.ts";
 
 function dayEntry(config: Config, date: string): Month["days"][number] {
-  const directory = dayDir(dirs.data, date);
-  const weather = readJson<Weather>(path.join(directory, "weather.json"));
-  const names = digestUsers(directory);
+  const weather = readWeather(date);
   const digests: Month["days"][number]["digests"] = {};
-  for (const user of ordered(config, names)) {
-    const d = readJson<Digest>(path.join(directory, `${user}.json`))!;
+  for (const user of ordered(config, digestUsers(date))) {
+    const d = readDigest(date, user)!;
     const first = d.highlights[0];
     digests[user] = {
       selected: Object.keys(d.articles).length,
@@ -50,9 +42,10 @@ function buildMonth(config: Config, month: string, dates: string[]): Month {
 }
 
 /**
- * Mirrors a month's days into the web root. Anything there that the data
- * repository no longer has -- a day or a person's digest deleted or rerun
- * away -- is removed, or the site would keep serving it.
+ * Writes a month's digests into the web root, each joined with its articles.
+ * Anything there that the data repository no longer has -- a day or a
+ * person's digest deleted or rerun away -- is removed, or the site would keep
+ * serving it.
  */
 function copyDays(month: string, dates: string[]): void {
   const days = path.join(dirs.web, "data", "days");
@@ -63,25 +56,19 @@ function copyDays(month: string, dates: string[]): void {
     if (!keep.has(stale)) fs.rmSync(stale, { recursive: true, force: true });
   }
   for (const date of dates) {
-    const source = dayDir(dirs.data, date);
     const target = dayDir(days, date);
     fs.mkdirSync(target, { recursive: true });
-    const names = fs.readdirSync(source).filter((n) => n.endsWith(".json"));
+    const names = digestUsers(date).map((u) => `${u}.json`);
     for (const name of fs.readdirSync(target)) {
       if (!names.includes(name)) fs.rmSync(path.join(target, name), { force: true });
     }
-    for (const name of names) {
-      // Copy to a temporary name first: a browser never reads half a file.
-      const tmp = path.join(target, `.${name}.tmp`);
-      fs.copyFileSync(path.join(source, name), tmp);
-      fs.chmodSync(tmp, 0o644);
-      fs.renameSync(tmp, path.join(target, name));
-    }
+    // writeJson renames into place: a browser never reads half a file.
+    for (const user of digestUsers(date)) writeJson(path.join(target, `${user}.json`), readDigest(date, user));
   }
 }
 
 export function run(config: Config, rebuildAll = false): void {
-  const allDays = days(dirs.data);
+  const allDays = allDates();
   const byMonth = new Map<string, string[]>();
   for (const date of allDays) {
     const month = date.slice(0, 7);
@@ -105,12 +92,12 @@ export function run(config: Config, rebuildAll = false): void {
 
   let weather: Weather | null = null;
   for (const date of [...allDays].reverse()) {
-    weather = readJson<Weather>(path.join(dayDir(dirs.data, date), "weather.json"));
+    weather = readWeather(date);
     if (weather) break;
   }
   let markets: Markets | null = null;
   for (const date of [...allDays].reverse()) {
-    markets = readJson<Markets>(path.join(dayDir(dirs.data, date), "markets.json"));
+    markets = readMarkets(date);
     if (markets) break;
   }
   const index: SiteIndex = {
@@ -130,9 +117,9 @@ export function run(config: Config, rebuildAll = false): void {
   // Last, so every digest it points at is already in place.
   const latest: Latest = { generated_at: index.generated_at, digests: {} };
   for (const date of [...allDays].reverse()) {
-    for (const user of digestUsers(dayDir(dirs.data, date))) {
+    for (const user of digestUsers(date)) {
       if (latest.digests[user]) continue;
-      const d = readJson<Digest>(path.join(dayDir(dirs.data, date), `${user}.json`))!;
+      const d = readStoredDigest(date, user)!;
       latest.digests[user] = { date, generated_at: d.generated_at, path: `days/${date.replaceAll("-", "/")}/${user}.json` };
     }
   }
