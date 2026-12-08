@@ -81,6 +81,9 @@ function modelInput(articles: Spooled[]): string {
   }) + "\n").join("");
 }
 
+/** How much of codex's output a failure shows, from its end. */
+const FAILURE_TAIL = 4000;
+
 function runCodex(prompt: string, input: string, schema: unknown, codex: Config["codex"]): Answer {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-"));
   try {
@@ -97,11 +100,17 @@ function runCodex(prompt: string, input: string, schema: unknown, codex: Config[
     if (codex.model) args.push("--model", codex.model);
     if (codex.reasoning_effort) args.push("-c", `model_reasoning_effort=${codex.reasoning_effort}`);
     args.push(prompt);
-    // codex reports progress on stdout; keep it out of the way on stderr.
+    // codex echoes its whole input and its progress; that is kept only to
+    // explain a failure, and only its end.
     const result = spawnSync("codex", args, {
-      input, stdio: ["pipe", 2, 2], timeout: codex.timeout ? codex.timeout * 1000 : undefined,
+      input, encoding: "utf8", timeout: codex.timeout ? codex.timeout * 1000 : undefined,
       maxBuffer: 64 * 1024 * 1024,
     });
+    if (result.error || result.status !== 0) {
+      for (const out of [result.stdout, result.stderr]) {
+        if (out) process.stderr.write(out.slice(-FAILURE_TAIL));
+      }
+    }
     const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
     if (code === "ENOENT") throw new Failure("codex not found");
     if (code === "ETIMEDOUT") throw new Failure(`codex did not finish in ${codex.timeout} seconds`);

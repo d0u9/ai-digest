@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -12,6 +13,7 @@ import * as archive from "../src/archive.ts";
 import { Failure, articleId, dayDir, loadConfig, writeJson, zoned } from "../src/common.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
+import * as notify from "../src/notify.ts";
 import * as pull from "../src/pull.ts";
 
 const FAKE_CODEX = `#!/usr/bin/env node
@@ -19,7 +21,10 @@ const fs = require("node:fs");
 const args = process.argv;
 const out = args[args.indexOf("--output-last-message") + 1];
 const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") + 1], "utf8"));
-const lines = fs.readFileSync(0, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l));
+const input = fs.readFileSync(0, "utf8");
+process.stdout.write("echoed input: " + input);
+if (process.env.FAKE_CODEX_FAIL) { process.stderr.write("codex broke\\n"); process.exit(1); }
+const lines = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l));
 const title = (schema.properties.groups.items.properties.title.enum ?? ["Misc"]).at(-1);
 fs.writeFileSync(out, JSON.stringify({
   summary: "s", highlights: [{ ref: 0, why: "w" }],
@@ -122,6 +127,25 @@ test("archive --no-push commits locally and leaves the remote alone", async () =
   assert.doesNotMatch(remote.stdout, /alice/);
 });
 
+/** What the code under test writes to stderr while fn runs. */
+async function stderrOf(fn: () => Promise<unknown>): Promise<string> {
+  const write = process.stderr.write.bind(process.stderr);
+  let text = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => { text += String(chunk); return true; }) as typeof process.stderr.write;
+  try { await fn().catch(() => {}); } finally { process.stderr.write = write; }
+  return text;
+}
+
+test("codex's output shows only when it fails", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  assert.doesNotMatch(await stderrOf(() => digest.run(loadConfig(), "alice")), /echoed input/);
+  process.env.FAKE_CODEX_FAIL = "1";
+  await pull.run(loadConfig(), "bob", source([item(2)]));
+  const failed = await stderrOf(() => digest.run(loadConfig(), "bob"));
+  assert.match(failed, /codex broke/);
+  assert.ok(!fs.existsSync(dir("spool/bob.json")));
+});
+
 test("a daily run: pull, digest, archive, index", async () => {
   const config = loadConfig();
   await pull.run(config, "alice", source([item(1), item(2), item(3, "skip.example"), item(1)]));
@@ -184,4 +208,22 @@ test("the pull window continues from the previous digest, up to the cap", () => 
   assert.equal(pull.pullWindow(config, "bob", dir("data"), now, today), end.ms);
   const later = now + 30 * 86400_000;
   assert.equal(pull.pullWindow(config, "bob", dir("data"), later, "2099-01-01"), later - 7 * 86400_000);
+});
+
+test("notify POSTs once and fails on an error status", async () => {
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.statusCode = req.url === "/ok" ? 200 : 500;
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await notify.run(`${base}/ok`);
+    await assert.rejects(notify.run(`${base}/bad`), Failure);
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(seen, ["POST /ok", "POST /bad"]);
 });
