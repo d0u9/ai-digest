@@ -426,8 +426,10 @@ every image in this repository, it is built for both `linux/amd64` and
 ### 7.2 Versions and releases
 
 - A git tag `ai-digest/v0.1.0` triggers GitHub Actions, which builds and
-  pushes `ghcr.io/d0u9/ai-digest:0.1.0`. No `latest`: deployments always pin
-  a version.
+  pushes `ghcr.io/d0u9/ai-digest:0.1.0`. Each change to `ai-digest/` on
+  `master` pushes `ghcr.io/d0u9/ai-digest:latest`, whose version is the short
+  commit SHA. `latest` is for trying the image; deployments always pin a
+  version.
 - The push uses the workflow's own `GITHUB_TOKEN` with `packages: write`; no
   other credential is stored.
 - After the first push, the package is made public on GitHub, so hosts pull

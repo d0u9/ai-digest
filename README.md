@@ -11,7 +11,8 @@ reasons are in [DESIGN.md](DESIGN.md).
 
 ```
 d0u9/ai-digest:<version>              linux/amd64, linux/arm64, on Docker Hub
-ghcr.io/d0u9/ai-digest:<version>      the same, from GitHub Actions
+ghcr.io/d0u9/ai-digest:<version>      the same, from a release tag
+ghcr.io/d0u9/ai-digest:latest         the same, from GitHub Actions on master
 ```
 
 ## Commands
@@ -147,4 +148,6 @@ npm run dev -w web       # the website against that data
 builds both architectures and pushes them to Docker Hub as
 `d0u9/ai-digest:0.1.1` and `:latest`, after `docker login`. On an amd64 host
 the arm64 half runs under QEMU. Pushing a tag `ai-digest/v0.1.1` builds the
-same image in GitHub Actions and pushes it to ghcr.io.
+same image in GitHub Actions and pushes it to ghcr.io; each change to
+`ai-digest/` on `master` pushes ghcr.io `latest`, versioned by its short commit
+SHA.
