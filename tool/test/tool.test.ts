@@ -276,3 +276,27 @@ test("migrate splits the old day directories into one tree per kind", () => {
   assert.match(log.stdout, /migrate 1 days/);
   migrate.run(); // nothing left: no second commit, no error
 });
+
+test("archive rebases onto commits another host pushed, then pushes", async () => {
+  const other = dir("other");
+  git(["clone", "-q", dir("remote"), other]);
+  fs.writeFileSync(path.join(other, "elsewhere.txt"), "x\n");
+  git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "from another host"]);
+  git(["-C", other, "push", "-q", "origin", "HEAD:main"]);
+
+  const config = loadConfig();
+  await pull.run(config, "alice", source([item(1)]));
+  await digest.run(config, "alice");
+  archive.run(config);
+  const log = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
+  assert.match(log.stdout, /alice 1/);
+  assert.match(log.stdout, /from another host/);
+});
+
+test("archive commits nothing on a day with no digest", () => {
+  writeJson(dir("spool/weather.json"), { version: 1, date: zoned(Date.now(), "UTC").date, places: [] });
+  archive.run(loadConfig(), false);
+  const log = spawnSync("git", ["-C", dir("data"), "log", "--oneline"], { encoding: "utf8" });
+  assert.equal(log.stdout.trim(), "");
+  assert.ok(fs.existsSync(dir("spool/weather.json")));
+});

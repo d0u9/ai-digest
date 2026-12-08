@@ -188,7 +188,13 @@ export function pullWindow(config: Config, user: string, nowMs: number, today: s
     break;
   }
   start ??= nowMs - duration(config.pull.since);
-  return Math.max(start, nowMs - duration(config.pull.max_window));
+  const cap = nowMs - duration(config.pull.max_window);
+  if (start < cap) {
+    const iso = (ms: number) => zoned(ms, config.timezone).iso;
+    log("pull", `${user}: articles from ${iso(start)} to ${iso(cap)} are not read: `
+      + `the window is capped at max_window (${config.pull.max_window})`);
+  }
+  return Math.max(start, cap);
 }
 
 function readPassword(user: string): string {

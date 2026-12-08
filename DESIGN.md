@@ -493,7 +493,12 @@ then once:
 
 - One person failing does not stop the others.
 - `archive` makes one commit per run, with a message such as
-  `2026-09-27: alice 15, bob 12`. Nothing changed means no commit.
+  `2026-09-27: alice 15, bob 12`. Nothing changed means no commit, and so
+  does a run with no digest at all: its weather and markets stay in the
+  spool for a later run that day.
+- When the push is rejected because the remote has commits the clone lacks
+  (another host, an edit on GitHub), `archive` fetches, rebases onto them and
+  pushes again. A rebase conflict is undone and reported.
 - A failed push does not stop `index`: the website updates, the commit stays
   local, and the next run pushes it along with its own.
 - `archive --no-push` commits and skips the push, and needs no deploy key:
@@ -524,7 +529,7 @@ not guarantee:
 So the window starts where this person's previous digest ended
 (`run.window.to`) and ends now; with no previous digest, `since` applies. A
 cap (for example seven days) keeps a long outage from sending codex a month of
-articles at once. A same-day re-run reuses that day's `window.from`, so it
+articles at once; when it cuts the window, `pull` logs the time left unread. A same-day re-run reuses that day's `window.from`, so it
 replaces the day's digest instead of shrinking it. The window is recorded in
 each digest, so gaps can be checked.
 

@@ -78,6 +78,29 @@ function message(config: Config, today: string): string {
 
 /** With push false, commit only: the commit stays in the clone, for a test
  * host that must not write to the data repository. */
+/**
+ * Pushes, and when the remote has commits this clone lacks (another host,
+ * or an edit on GitHub), rebases onto them and pushes again. Each day's
+ * files have their own paths, so the rebase only conflicts when two hosts
+ * wrote the same person's same day; then it is undone and reported.
+ */
+function pushRebasing(branch: string, env: NodeJS.ProcessEnv): void {
+  const push = () => git(["push", "--quiet", "origin", `HEAD:${branch}`], { check: false, env });
+  let pushed = push();
+  if (pushed.status === 0) return;
+  if (git(["fetch", "--quiet", "origin", branch], { check: false, env }).status === 0) {
+    if (git(["rebase", "--quiet", `origin/${branch}`], { check: false }).status === 0) {
+      log("archive", `rebased onto origin/${branch}`);
+      pushed = push();
+      if (pushed.status === 0) return;
+    } else {
+      git(["rebase", "--abort"], { check: false });
+      log("archive", `rebase onto origin/${branch} conflicts; resolve it in ${dirs.data} by hand`);
+    }
+  }
+  log("archive", `push failed; the commit stays local: ${pushed.stderr.trim()}`);
+}
+
 export function run(config: Config, push = true): void {
   if (!fs.existsSync(path.join(dirs.data, ".git"))) {
     throw new Failure(`${dirs.data} is not a clone of the data repository`);
@@ -85,21 +108,27 @@ export function run(config: Config, push = true): void {
   const today = now(config).date;
   const env = push ? sshEnv() : undefined;
 
-  const stored = storeSpool(config, today);
-  git(["add", "--all", "--", "."]);
-  if (git(["diff", "--cached", "--quiet"], { check: false }).status === 0) {
-    log("archive", "nothing new to commit");
+  // A day with no digest is not archived: its weather and markets stay in
+  // the spool, for a later run that day to commit with a digest.
+  const anyDigest = Object.keys(config.users).some((u) => fs.existsSync(path.join(dirs.spool, `${u}.json`)));
+  if (!anyDigest) {
+    log("archive", "no digest in the spool; nothing to commit");
   } else {
-    git(["commit", "--quiet", "-m", message(config, today)]);
-    log("archive", `committed ${stored.length} files for ${today}`);
+    const stored = storeSpool(config, today);
+    git(["add", "--all", "--", "."]);
+    if (git(["diff", "--cached", "--quiet"], { check: false }).status === 0) {
+      log("archive", "nothing new to commit");
+    } else {
+      git(["commit", "--quiet", "-m", message(config, today)]);
+      log("archive", `committed ${stored.length} files for ${today}`);
+    }
+    // Only now, once they are committed, do the spool files go.
+    for (const source of stored) fs.rmSync(source);
   }
-  // Only now, once they are committed, do the spool files go.
-  for (const source of stored) fs.rmSync(source);
 
   if (!env) {
     log("archive", "push skipped (--no-push); the commit stays local");
     return;
   }
-  const pushed = git(["push", "--quiet", "origin", `HEAD:${config.data.branch}`], { check: false, env });
-  if (pushed.status !== 0) log("archive", `push failed; the commit stays local: ${pushed.stderr.trim()}`);
+  pushRebasing(config.data.branch, env);
 }
