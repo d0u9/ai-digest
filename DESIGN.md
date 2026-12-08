@@ -476,6 +476,9 @@ then once:
   `2026-09-27: alice 15, bob 12`. Nothing changed means no commit.
 - A failed push does not stop `index`: the website updates, the commit stays
   local, and the next run pushes it along with its own.
+- `archive --no-push` commits and skips the push, and needs no deploy key:
+  a test host can run the whole day without writing to the data repository.
+  A later run with the push sends those commits too.
 - `index` reads the local clone of the data repository, so the website always
   matches committed data.
 

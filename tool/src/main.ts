@@ -17,7 +17,7 @@ const USAGE = `usage: ai-digest <command> [options]
 
   pull --user U       fetch U's articles from FreshRSS into the spool
   digest --user U     have codex digest U's articles; fetch the day's weather
-  archive             commit the spool to the data repository and push
+  archive [--no-push] commit the spool to the data repository and push
   index [--all]       generate the website's data from the data repository
   publish-web         copy the pages into the web root
   import --from DIR   convert the first version's digests
@@ -35,6 +35,7 @@ export async function main(argv: string[]): Promise<void> {
       user: { type: "string" },
       all: { type: "boolean", default: false },
       from: { type: "string" },
+      "no-push": { type: "boolean", default: false },
     },
     strict: true,
   });
@@ -47,7 +48,7 @@ export async function main(argv: string[]): Promise<void> {
   switch (command) {
     case "pull": return pull.run(loadConfig(), need("user"));
     case "digest": return digest.run(loadConfig(), need("user"));
-    case "archive": return archive.run(loadConfig());
+    case "archive": return archive.run(loadConfig(), !values["no-push"]);
     case "index": return indexer.run(loadConfig(), values.all);
     case "publish-web": return publishWeb.run();
     case "import": {

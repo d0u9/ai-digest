@@ -66,12 +66,14 @@ function message(config: Config, today: string): string {
   return `${today}: ${counts.join(", ") || "no digests"}`;
 }
 
-export function run(config: Config): void {
+/** With push false, commit only: the commit stays in the clone, for a test
+ * host that must not write to the data repository. */
+export function run(config: Config, push = true): void {
   if (!fs.existsSync(path.join(dirs.data, ".git"))) {
     throw new Failure(`${dirs.data} is not a clone of the data repository`);
   }
   const today = now(config).date;
-  const env = sshEnv();
+  const env = push ? sshEnv() : undefined;
 
   const moves = collect(config, today);
   for (const [source, target] of moves) {
@@ -88,6 +90,10 @@ export function run(config: Config): void {
   // Only now, once they are committed, do the spool files go.
   for (const [source] of moves) fs.rmSync(source);
 
+  if (!env) {
+    log("archive", "push skipped (--no-push); the commit stays local");
+    return;
+  }
   const pushed = git(["push", "--quiet", "origin", `HEAD:${config.data.branch}`], { check: false, env });
   if (pushed.status !== 0) log("archive", `push failed; the commit stays local: ${pushed.stderr.trim()}`);
 }

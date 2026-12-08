@@ -20,7 +20,7 @@ ghcr.io/d0u9/ai-digest:latest         the same, from GitHub Actions on master
 ```
 ai-digest pull --user U       fetch U's articles from FreshRSS into the spool
 ai-digest digest --user U     have codex digest U's articles; fetch the day's weather
-ai-digest archive             commit the spool to the data repository and push
+ai-digest archive [--no-push] commit the spool to the data repository and push
 ai-digest index [--all]       generate the website's data from the data repository
 ai-digest publish-web         copy the pages into the web root
 ai-digest import --from DIR   convert the first version's digests
@@ -28,8 +28,9 @@ ai-digest --version
 ```
 
 A daily run is `pull` and `digest` for each person, then `archive` and
-`index` once. After installing or upgrading, run `publish-web` and
-`index --all`.
+`index` once. `archive --no-push` commits without pushing, for a test host
+that must not write to the data repository. After installing or upgrading,
+run `publish-web` and `index --all`.
 
 ## Mounts
 

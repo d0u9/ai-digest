@@ -110,6 +110,18 @@ test("digest refuses to run without the shared prompt", async () => {
   assert.ok(!fs.existsSync(dir("spool/bob.json")));
 });
 
+test("archive --no-push commits locally and leaves the remote alone", async () => {
+  const config = loadConfig();
+  await pull.run(config, "alice", source([item(1)]));
+  await digest.run(config, "alice");
+  fs.rmSync(dir("secrets/deploy_key"), { force: true });
+  archive.run(config, false);
+  const local = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
+  assert.match(local.stdout, /alice 1/);
+  const remote = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
+  assert.doesNotMatch(remote.stdout, /alice/);
+});
+
 test("a daily run: pull, digest, archive, index", async () => {
   const config = loadConfig();
   await pull.run(config, "alice", source([item(1), item(2), item(3, "skip.example"), item(1)]));
