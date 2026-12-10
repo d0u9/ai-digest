@@ -84,24 +84,25 @@ function message(config: Config, today: string): string {
  * files have their own paths, so the rebase only conflicts when two hosts
  * wrote the same person's same day; then it is undone and reported.
  */
-function pushRebasing(branch: string, env: NodeJS.ProcessEnv): void {
+function pushRebasing(branch: string, env: NodeJS.ProcessEnv): boolean {
   const push = () => git(["push", "--quiet", "origin", `HEAD:${branch}`], { check: false, env });
   let pushed = push();
-  if (pushed.status === 0) return;
+  if (pushed.status === 0) return true;
   if (git(["fetch", "--quiet", "origin", branch], { check: false, env }).status === 0) {
     if (git(["rebase", "--quiet", `origin/${branch}`], { check: false }).status === 0) {
       log("archive", `rebased onto origin/${branch}`);
       pushed = push();
-      if (pushed.status === 0) return;
+      if (pushed.status === 0) return true;
     } else {
       git(["rebase", "--abort"], { check: false });
       log("archive", `rebase onto origin/${branch} conflicts; resolve it in ${dirs.data} by hand`);
     }
   }
   log("archive", `push failed; the commit stays local: ${pushed.stderr.trim()}`);
+  return false;
 }
 
-export function run(config: Config, push = true): void {
+export function run(config: Config, push = true, requirePush = false): void {
   if (!fs.existsSync(path.join(dirs.data, ".git"))) {
     throw new Failure(`${dirs.data} is not a clone of the data repository`);
   }
@@ -130,5 +131,7 @@ export function run(config: Config, push = true): void {
     log("archive", "push skipped (--no-push); the commit stays local");
     return;
   }
-  pushRebasing(config.data.branch, env);
+  if (!pushRebasing(config.data.branch, env) && requirePush) {
+    throw new Failure("could not push the archive to the remote");
+  }
 }

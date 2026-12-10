@@ -129,6 +129,17 @@ test("archive --no-push commits locally and leaves the remote alone", async () =
   assert.doesNotMatch(remote.stdout, /alice/);
 });
 
+test("archive can require a successful push while keeping the local commit", async () => {
+  const config = loadConfig();
+  await pull.run(config, "alice", source([item(1)]));
+  await digest.run(config, "alice");
+  git(["-C", dir("data"), "remote", "set-url", "origin", dir("missing-remote")]);
+  assert.throws(() => archive.run(config, true, true), /could not push/);
+  const local = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
+  assert.match(local.stdout, /alice 1/);
+  assert.doesNotThrow(() => archive.run(config));
+});
+
 /** A file of one kind in the data repository, `<kind>/YYYY/MM/DD/<name>`
  * for a date, or `<kind>/<rest>/<name>` for anything else. */
 function inRepo(kind: string, date: string, name: string): string {
