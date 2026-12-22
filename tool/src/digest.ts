@@ -7,6 +7,7 @@
 //     spool/prompts/<sha256>.md    the prompt that was sent
 //     spool/weather.json           the day's weather, unless the day has it (5.3)
 //     spool/markets.json           the day's rates and quotes, likewise
+//     spool/<user>.codex-failure.txt  the end of codex's output, only when it failed
 //
 // The model never writes a title or a link. Each article is handed to it
 // under a number, it answers with numbers and its own prose, and the titles
@@ -82,10 +83,10 @@ function modelInput(articles: Spooled[]): string {
   }) + "\n").join("");
 }
 
-/** How much of codex's output a failure shows, from its end. */
+/** How much of each of codex's output streams a failure keeps, from its end. */
 const FAILURE_TAIL = 4000;
 
-function runCodex(prompt: string, input: string, schema: unknown, codex: Config["codex"]): Answer {
+function runCodex(prompt: string, input: string, schema: unknown, codex: Config["codex"], failureFile: string): Answer {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-"));
   try {
     const schemaPath = path.join(tmp, "schema.json");
@@ -101,22 +102,21 @@ function runCodex(prompt: string, input: string, schema: unknown, codex: Config[
     if (codex.model) args.push("--model", codex.model);
     if (codex.reasoning_effort) args.push("-c", `model_reasoning_effort=${codex.reasoning_effort}`);
     args.push(prompt);
-    // codex echoes its whole input and its progress; that is kept only to
-    // explain a failure, and only its end.
+    // codex echoes its whole input, article text included, so its output
+    // never goes to the log. A failure keeps the end of it in the spool.
     const result = spawnSync("codex", args, {
       input, encoding: "utf8", timeout: codex.timeout ? codex.timeout * 1000 : undefined,
       maxBuffer: 64 * 1024 * 1024,
     });
-    if (result.error || result.status !== 0) {
-      for (const out of [result.stdout, result.stderr]) {
-        if (out) process.stderr.write(out.slice(-FAILURE_TAIL));
-      }
-    }
+    const failed = result.error || result.status !== 0;
+    const tail = [result.stdout, result.stderr].filter(Boolean).map((out) => out.slice(-FAILURE_TAIL)).join("\n");
+    if (failed && tail) writeAtomic(failureFile, tail);
+    const seeFile = tail ? `; the end of its output is in ${failureFile}` : "";
     const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
     if (code === "ENOENT") throw new Failure("codex not found");
-    if (code === "ETIMEDOUT") throw new Failure(`codex did not finish in ${codex.timeout} seconds`);
-    if (result.error) throw new Failure(`codex: ${result.error.message}`);
-    if (result.status !== 0) throw new Failure(`codex exited with ${result.status ?? result.signal}`);
+    if (code === "ETIMEDOUT") throw new Failure(`codex did not finish in ${codex.timeout} seconds${seeFile}`);
+    if (result.error) throw new Failure(`codex: ${result.error.message}${seeFile}`);
+    if (result.status !== 0) throw new Failure(`codex exited with ${result.status ?? result.signal}${seeFile}`);
     try {
       return JSON.parse(fs.readFileSync(last, "utf8")) as Answer;
     } catch (e) {
@@ -267,7 +267,8 @@ export async function run(config: Config, user: string): Promise<void> {
   await Promise.all([weather(config, moment), markets(config, moment)]);
   const digestPath = path.join(dirs.spool, `${user}.json`);
   const pulledPath = path.join(dirs.spool, `${user}.pulled.jsonl`);
-  for (const stale of [digestPath, pulledPath]) fs.rmSync(stale, { force: true });
+  const failureFile = path.join(dirs.spool, `${user}.codex-failure.txt`);
+  for (const stale of [digestPath, pulledPath, failureFile]) fs.rmSync(stale, { force: true });
   if (!sent.length) {
     // Nothing to read is an answer, not an error, and not worth a model call.
     // What did arrive, from skipped feeds, is still recorded.
@@ -276,7 +277,7 @@ export async function run(config: Config, user: string): Promise<void> {
     return;
   }
 
-  const answer = runCodex(prompt, modelInput(sent), schemaFor(sections), config.codex);
+  const answer = runCodex(prompt, modelInput(sent), schemaFor(sections), config.codex, failureFile);
   const body = expand(answer, sent, sections);
   if (!body.sections.length) {
     throw new Failure(`${user}: codex selected none of ${sent.length} articles; not writing a digest`);

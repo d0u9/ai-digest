@@ -154,13 +154,14 @@ async function stderrOf(fn: () => Promise<unknown>): Promise<string> {
   return text;
 }
 
-test("codex's output shows only when it fails", async () => {
+test("codex's output never reaches the log; a failure keeps it in the spool", async () => {
   await pull.run(loadConfig(), "alice", source([item(1)]));
   assert.doesNotMatch(await stderrOf(() => digest.run(loadConfig(), "alice")), /echoed input/);
   process.env.FAKE_CODEX_FAIL = "1";
   await pull.run(loadConfig(), "bob", source([item(2)]));
   const failed = await stderrOf(() => digest.run(loadConfig(), "bob"));
-  assert.match(failed, /codex broke/);
+  assert.doesNotMatch(failed, /codex broke|echoed input|Body 2/);
+  assert.match(fs.readFileSync(dir("spool/bob.codex-failure.txt"), "utf8"), /codex broke/);
   assert.ok(!fs.existsSync(dir("spool/bob.json")));
 });
 
@@ -234,22 +235,81 @@ test("the pull window continues from the previous digest, up to the cap", () => 
   assert.equal(pull.pullWindow(config, "bob", later, "2099-01-01"), later - 7 * 86400_000);
 });
 
+test("archive keeps a leftover run under its own date", async () => {
+  const config = loadConfig();
+  await pull.run(config, "alice", source([item(1)]));
+  await digest.run(config, "alice");
+  writeJson(dir("spool/alice.json"), { ...read<Digest>(dir("spool/alice.json")), date: "2026-01-02" });
+  archive.run(config, false);
+  assert.deepEqual(store.digestDates(), ["2026-01-02"]);
+  assert.ok(fs.existsSync(inRepo("articles", "2026-01", "02.jsonl")));
+  assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "alice.jsonl")));
+  const log = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
+  assert.equal(log.stdout.trim(), "2026-01-02: alice 1");
+});
+
+test("archive dates a run with no digest by its pull", async () => {
+  const config = loadConfig();
+  await pull.run(config, "alice", source([item(1)]));
+  await digest.run(config, "alice");
+  await pull.run(config, "bob", source([]));
+  const span = read<pull.SpooledWindow>(dir("spool/bob.window.json"));
+  writeJson(dir("spool/bob.window.json"), { ...span, to: "2026-01-02T07:00:00+00:00" });
+  fs.copyFileSync(dir("spool/alice.pulled.jsonl"), dir("spool/bob.pulled.jsonl"));
+  archive.run(config, false);
+  assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "bob.jsonl")));
+});
+
+test("index rebuilds an earlier month that a late digest joined", () => {
+  const config = loadConfig();
+  const put = (user: string, date: string) => store.putRun(date, user, {
+    version: 1, user, date, generated_at: "g", run: {}, stats: { sent: 1, selected: 0 },
+    summary: "s", highlights: [], sections: [], articles: {},
+  }, []);
+  const month = dir("web/data/months/2026-01.json");
+  put("alice", "2026-01-30");
+  indexer.run(config);
+  put("alice", "2026-02-01");
+  indexer.run(config);
+  const before = fs.statSync(month).ino;
+  indexer.run(config);
+  assert.equal(fs.statSync(month).ino, before, "an unchanged month is not rewritten");
+  put("bob", "2026-01-31");
+  indexer.run(config);
+  const latest = read<Latest>(dir("web/data/latest.json"));
+  assert.ok(fs.existsSync(path.join(dir("web/data"), latest.digests.bob!.path)));
+  assert.deepEqual(read<Month>(month).days.map((d) => d.date), ["2026-01-31", "2026-01-30"]);
+});
+
+test("codex missing leaves no failure file", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  process.env.PATH = dir("empty");
+  await assert.rejects(digest.run(loadConfig(), "alice"), /codex not found/);
+  assert.ok(!fs.existsSync(dir("spool/alice.codex-failure.txt")));
+});
+
+test("notify refuses a URL with credentials without repeating it", async () => {
+  for (const url of ["http://u:t0k@127.0.0.1/", "file:///t0k", "t0k"]) {
+    await assert.rejects(notify.run(url), (e) => e instanceof Failure && !e.message.includes("t0k"));
+  }
+});
+
 test("notify POSTs once and fails on an error status", async () => {
   const seen: string[] = [];
   const server = http.createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
-    res.statusCode = req.url === "/ok" ? 200 : 500;
+    res.statusCode = req.url?.startsWith("/ok") ? 200 : 500;
     res.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
-    await notify.run(`${base}/ok`);
-    await assert.rejects(notify.run(`${base}/bad`), Failure);
+    assert.doesNotMatch(await stderrOf(() => notify.run(`${base}/ok?token=t0k`)), /t0k/);
+    await assert.rejects(notify.run(`${base}/bad`), (e) => e instanceof Failure && !e.message.includes("/bad"));
   } finally {
     server.close();
   }
-  assert.deepEqual(seen, ["POST /ok", "POST /bad"]);
+  assert.deepEqual(seen, ["POST /ok?token=t0k", "POST /bad"]);
 });
 
 test("markets keep the day's values; the history is read back from the days before", () => {

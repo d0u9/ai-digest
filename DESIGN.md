@@ -484,7 +484,7 @@ for each person:
             spool/markets.json
             (no articles, or none selected: no U.json, this person stops here today)
 then once:
-  archive → move the spool files into today's directory, one commit, push
+  archive → move the spool files into the data repository, one commit, push
   index   → regenerate the website's data
   notify  → optionally, tell a reader such as n8n (a failure is not the run's)
 ```
@@ -494,6 +494,9 @@ then once:
   `2026-09-27: alice 15, bob 12`. Nothing changed means no commit, and so
   does a run with no digest at all: its weather and markets stay in the
   spool for a later run that day.
+- A digest left in the spool by an earlier run is archived under its own date.
+- When codex fails, the end of its output goes to `spool/U.codex-failure.txt`,
+  never to the log: it can repeat article text. U's next `digest` removes it.
 - When the push is rejected because the remote has commits the clone lacks
   (another host, an edit on GitHub), `archive` fetches, rebases onto them and
   pushes again. A rebase conflict is undone and reported.
@@ -588,8 +591,9 @@ each digest, so gaps can be checked.
 - Every file is bounded: a month file holds at most 31 days, and
   `index.json` grows by 12 entries a year.
 - By default `index` rebuilds only the current month's file and `index.json`
-  and copies the day's digests; `index --all` rebuilds everything from the
-  data repository, for a format upgrade or a repair.
+  and copies the day's digests. It also rebuilds an earlier month whose days
+  or people differ from the data repository's, as after a digest archived
+  late. `index --all` rebuilds everything, for a format upgrade or a repair.
 - Each file is written to a temporary name and renamed into place, so a
   browser never reads half a file.
 

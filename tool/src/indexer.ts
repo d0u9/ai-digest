@@ -5,10 +5,12 @@
 //     <web>/data/days/YYYY/MM/DD/<user>.json   the digests, joined with their articles
 //     <web>/data/latest.json                   each person's newest digest, for other readers
 //
-// By default only the latest month is rebuilt; `--all` rebuilds every month.
+// By default only the latest month is rebuilt, and any whose days or people no
+// longer match the data repository; `--all` rebuilds every month.
 
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { Latest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
 import { type Config, dashboardFor, dayDir, dirs, log, now, ordered, readJson, writeJson } from "./common.ts";
 import { allDates, digestUsers, readDigest, readMarkets, readStoredDigest, readWeather } from "./store.ts";
@@ -67,6 +69,13 @@ function copyDays(month: string, dates: string[]): void {
   }
 }
 
+/** Whether a month file lists the days and digests the data repository has. A
+ * digest archived late, or one that came with a rebase, makes it stale. */
+function matches(built: Month, dates: string[]): boolean {
+  const listed = new Map(built.days.map((d) => [d.date, Object.keys(d.digests).sort()]));
+  return isDeepStrictEqual(listed, new Map(dates.map((d) => [d, digestUsers(d).sort()])));
+}
+
 export function run(config: Config, rebuildAll = false): void {
   const allDays = allDates();
   const byMonth = new Map<string, string[]>();
@@ -79,13 +88,15 @@ export function run(config: Config, rebuildAll = false): void {
 
   const data = path.join(dirs.web, "data");
   const summaries: SiteIndex["months"] = [];
+  let rebuilt = 0;
   for (const month of months) {
     const file = path.join(data, "months", `${month}.json`);
     let built = rebuild.has(month) ? null : readJson<Month>(file);
-    if (!built) {
+    if (!built || !matches(built, byMonth.get(month)!)) {
       copyDays(month, byMonth.get(month)!);
       built = buildMonth(config, month, byMonth.get(month)!);
       writeJson(file, built, undefined);
+      rebuilt++;
     }
     summaries.push({ month, days: built.days.length, users: built.users });
   }
@@ -125,5 +136,5 @@ export function run(config: Config, rebuildAll = false): void {
   }
   latest.digests = Object.fromEntries(ordered(config, Object.keys(latest.digests)).map((u) => [u, latest.digests[u]!]));
   writeJson(path.join(data, "latest.json"), latest);
-  log("index", `${months.length} months, rebuilt ${rebuild.size}`);
+  log("index", `${months.length} months, rebuilt ${rebuilt}`);
 }

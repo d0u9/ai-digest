@@ -2,7 +2,7 @@
 // React; links go through safeUrl.
 
 import { useEffect, useRef, useState } from "react";
-import type { Article, Digest, SiteIndex, Weather } from "../../shared/types.ts";
+import type { Article, Digest, SiteIndex } from "../../shared/types.ts";
 import {
   loadDigest, loadIndex, loadMonth, monthShift, safeUrl, useLoad, weekday,
 } from "./data.ts";
@@ -134,10 +134,8 @@ export function PersonMonth({ user, month }: { user: string; month: string }) {
 
 async function loadDay(user: string, date: string) {
   const month = date.slice(0, 7);
-  const [digest, weather, index] = await Promise.all([
+  const [digest, index] = await Promise.all([
     loadDigest(user, date),
-    fetch(`data/days/${date.replaceAll("-", "/")}/weather.json`, { cache: "no-cache" })
-      .then((r) => (r.ok ? r.json() as Promise<Weather> : null)).catch(() => null),
     loadIndex(),
   ]);
   // This person's days in this month and the ones either side, for the
@@ -145,10 +143,12 @@ async function loadDay(user: string, date: string) {
   const have = new Set(index?.months.map((m) => m.month));
   const months = await Promise.all([monthShift(month, -1), month, monthShift(month, 1)]
     .filter((m) => have.has(m)).map((m) => loadMonth(m)));
-  const dates = months.flatMap((m) => m?.days ?? []).filter((d) => d.digests[user]).map((d) => d.date).sort();
+  const days = months.flatMap((m) => m?.days ?? []);
+  const dates = days.filter((d) => d.digests[user]).map((d) => d.date).sort();
   const at = dates.indexOf(date);
   return {
-    digest, weather,
+    digest,
+    weather: days.find((d) => d.date === date)?.weather ?? [],
     prev: at > 0 ? dates[at - 1]! : at < 0 ? dates.filter((d) => d < date).at(-1) ?? null : null,
     next: at >= 0 ? dates[at + 1] ?? null : dates.find((d) => d > date) ?? null,
     users: index?.users ?? [],
@@ -193,7 +193,7 @@ export function DayPage({ user, date, section }: { user: string; date: string; s
                   </span>
                 )}
               </div>
-              {weather && <WeatherStrip places={weather.places.map((p) => ({ name: p.name, ...p.today }))} />}
+              <WeatherStrip places={weather} />
             </header>
             {d ? <DigestBody d={d} open={section} /> : <p className="muted">{user} 这天没有日报。</p>}
             <DayNav user={user} prev={prev} next={next} />

@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Digest, Markets, PulledArticle, Weather } from "../../shared/types.ts";
 import { ASSETS, type Config, Failure, dirs, log, now, readJson, readJsonl } from "./common.ts";
+import type { SpooledWindow } from "./pull.ts";
 import { promptFile, putMarkets, putRun, putWeather, readStoredDigest } from "./store.ts";
 
 const AUTHOR = ["-c", "user.name=ai-digest", "-c", "user.email=ai-digest@localhost"];
@@ -38,10 +39,13 @@ function sshEnv(): NodeJS.ProcessEnv {
 
 /**
  * Stores every spool file this run produced in the data repository (through
- * store.ts) and returns them, to be deleted once committed.
+ * store.ts). Returns them, to be deleted once committed, and the dates of
+ * the digests among them. A run an earlier archive did not get to keeps its
+ * own date, not today's.
  */
-function storeSpool(config: Config, today: string): string[] {
+function storeSpool(config: Config, today: string): { done: string[]; dates: string[] } {
   const done: string[] = [];
+  const dates = new Set<string>();
   const weather = path.join(dirs.spool, "weather.json");
   const w = readJson<Weather>(weather);
   if (w?.date === today) { putWeather(w); done.push(weather); }
@@ -54,7 +58,11 @@ function storeSpool(config: Config, today: string): string[] {
     const digest = readJson<Digest>(digestFile);
     const pulled = fs.existsSync(pulledFile) ? readJsonl<PulledArticle>(pulledFile) : [];
     if (!digest && !pulled.length) continue;
-    putRun(today, user, digest, pulled);
+    // With no digest, the run's date is that of the pull.
+    const date = digest?.date
+      ?? readJson<SpooledWindow>(path.join(dirs.spool, `${user}.window.json`))?.to.slice(0, 10) ?? today;
+    putRun(date, user, digest, pulled);
+    if (digest) dates.add(date);
     done.push(...[digestFile, pulledFile].filter((f) => fs.existsSync(f)));
   }
   const prompts = path.join(dirs.spool, "prompts");
@@ -65,15 +73,15 @@ function storeSpool(config: Config, today: string): string[] {
     fs.copyFileSync(source, target);
     done.push(source);
   }
-  return done;
+  return { done, dates: [...dates].sort() };
 }
 
-function message(config: Config, today: string): string {
+function message(config: Config, date: string): string {
   const counts = Object.keys(config.users).flatMap((user) => {
-    const digest = readStoredDigest(today, user);
-    return digest?.date === today ? [`${user} ${digest.stats.selected}`] : [];
+    const digest = readStoredDigest(date, user);
+    return digest ? [`${user} ${digest.stats.selected}`] : [];
   });
-  return `${today}: ${counts.join(", ") || "no digests"}`;
+  return `${date}: ${counts.join(", ")}`;
 }
 
 /** With push false, commit only: the commit stays in the clone, for a test
@@ -115,16 +123,16 @@ export function run(config: Config, push = true, requirePush = false): void {
   if (!anyDigest) {
     log("archive", "no digest in the spool; nothing to commit");
   } else {
-    const stored = storeSpool(config, today);
+    const { done, dates } = storeSpool(config, today);
     git(["add", "--all", "--", "."]);
     if (git(["diff", "--cached", "--quiet"], { check: false }).status === 0) {
       log("archive", "nothing new to commit");
     } else {
-      git(["commit", "--quiet", "-m", message(config, today)]);
-      log("archive", `committed ${stored.length} files for ${today}`);
+      git(["commit", "--quiet", "-m", dates.map((d) => message(config, d)).join("; ")]);
+      log("archive", `committed ${done.length} files for ${dates.join(", ")}`);
     }
     // Only now, once they are committed, do the spool files go.
-    for (const source of stored) fs.rmSync(source);
+    for (const source of done) fs.rmSync(source);
   }
 
   if (!env) {

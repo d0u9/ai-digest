@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Article, Digest, Markets, Series, Weather } from "../../shared/types.ts";
-import { type Config, articleId, dayDir, writeJson } from "../../tool/src/common.ts";
+import { type Config, articleId } from "../../tool/src/common.ts";
+import { putMarkets, putRun, putWeather } from "../../tool/src/store.ts";
 
 const here = import.meta.dirname;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-fixtures-"));
@@ -79,7 +80,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
         };
       }),
     };
-    writeJson(path.join(dayDir(data, date), "weather.json"), weather);
+    putWeather(weather);
   }
   const walk = (start: number, step: number): Series => {
     const out: Series = [];
@@ -103,7 +104,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
     rates: [rate("EUR", "USD", 1.1), rate("EUR", "GBP", 0.85), rate("USD", "JPY", 150), rate("USD", "CHF", 0.8)],
     quotes: QUOTES.map(([name, symbol, start]) => quote(name, symbol, start)),
   };
-  writeJson(path.join(dayDir(data, date), "markets.json"), markets);
+  putMarkets(markets);
   for (const [user, start] of Object.entries(USERS)) {
     if (DAYS - 1 - i < start || random() < 0.07) continue;
     const articles = Object.fromEntries(Array.from({ length: int(8, 16) }, (_, n) => article(date, n)));
@@ -124,7 +125,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
       highlights, sections,
       articles: Object.fromEntries([...used].map((a) => [a, articles[a]!])),
     };
-    writeJson(path.join(dayDir(data, date), `${user}.json`), digest);
+    putRun(date, user, digest, []);
   }
 }
 

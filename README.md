@@ -41,7 +41,7 @@ run `publish-web` and `index --all`.
 | `/config/config.json` | Configuration, below | all |
 | `/config/prompts/shared.md` | Preferences shared by everyone; required | digest |
 | `/config/prompts/<user>.md` | One person's preferences; optional | digest |
-| `/spool` | Files between `pull`, `digest` and `archive`; writable | pull, digest, archive |
+| `/spool` | Files between `pull`, `digest` and `archive`, and `<user>.codex-failure.txt` after codex failed; writable | pull, digest, archive |
 | `/data` | Clone of the data repository; writable | archive, index |
 | `/web` | Web root served by any static server; writable | index, publish-web |
 | `/codex` | codex login (`auth.json`); writable | digest |
