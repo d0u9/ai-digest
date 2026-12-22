@@ -284,7 +284,8 @@ collision negligible.
 
 Articles are numbered in order and the answer refers to them by number,
 constrained by `schema.json`. `digest` replaces the numbers with article IDs
-afterwards and writes 5.2. IDs are used only on our side.
+afterwards and writes 5.2. IDs are used only on our side. Codex runs without its
+shell tool: all it needs is in the input.
 
 So that consecutive days do not repeat the same news, `digest` reads the
 person's digests of the `digest.recent_days` calendar days before today (3 by

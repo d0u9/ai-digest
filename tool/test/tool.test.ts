@@ -23,6 +23,7 @@ const fs = require("node:fs");
 const args = process.argv;
 const out = args[args.indexOf("--output-last-message") + 1];
 const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") + 1], "utf8"));
+if (args[args.indexOf("--disable") + 1] !== "shell_tool") { process.stderr.write("codex has a shell\\n"); process.exit(1); }
 const input = fs.readFileSync(0, "utf8");
 process.stdout.write("echoed input: " + input);
 if (schema.properties.edits) {

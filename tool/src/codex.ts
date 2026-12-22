@@ -18,9 +18,11 @@ export function runCodex<T>(prompt: string, input: string, schema: unknown, code
     const last = path.join(tmp, "last.json");
     const work = path.join(tmp, "work");
     fs.mkdirSync(work);
+    // No shell: everything codex needs is in the input, which strangers wrote,
+    // and in the container its commands cannot run, only waste time.
     const args = [
       "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-      "--sandbox", "read-only", "--color", "never", "--cd", work,
+      "--sandbox", "read-only", "--disable", "shell_tool", "--color", "never", "--cd", work,
       "--output-schema", schemaPath, "--output-last-message", last,
     ];
     if (codex.model) args.push("--model", codex.model);
