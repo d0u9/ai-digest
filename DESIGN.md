@@ -87,8 +87,7 @@ ai-digest/
     fixtures/          made-up sample data for local development
 ```
 
-`.github/workflows/ai-digest.yaml` sits at the repository root, the only
-place GitHub looks for workflows.
+`.github/workflows/image.yaml` builds and publishes the image (7.2).
 
 ## 5. Data model
 
@@ -437,15 +436,14 @@ Two stages:
 Tool and website are one language and one toolchain, and the data formats are
 written once, in `shared/types.ts`, for the side that writes them and the side
 that reads them. The tool's only runtime dependencies are `htmlparser2` and
-`entities`, for turning article HTML into text. Like
-every image in this repository, it is built for both `linux/amd64` and
-`linux/arm64`.
+`entities`, for turning article HTML into text. The
+image is built for both `linux/amd64` and `linux/arm64`.
 
 ### 7.2 Versions and releases
 
-- A git tag `ai-digest/v0.1.0` triggers GitHub Actions, which builds and
-  pushes `ghcr.io/d0u9/ai-digest:0.1.0`. Each change to `ai-digest/` on
-  `master` pushes `ghcr.io/d0u9/ai-digest:latest`, whose version is the short
+- A git tag `v0.1.0` triggers GitHub Actions, which builds and
+  pushes `ghcr.io/d0u9/ai-digest:0.1.0`. Each push to
+  `master` updates `ghcr.io/d0u9/ai-digest:latest`, whose version is the short
   commit SHA. `latest` is for trying the image; deployments always pin a
   version.
 - The push uses the workflow's own `GITHUB_TOKEN` with `packages: write`; no

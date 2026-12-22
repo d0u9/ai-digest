@@ -2,7 +2,7 @@
 # Build d0u9/ai-digest:<version> for linux/amd64 and linux/arm64 and push it,
 # with :latest, to Docker Hub. Needs `docker login` with an account that may
 # write d0u9/ai-digest, and a buildx builder that can run arm64 (QEMU on an
-# amd64 host). A tag `ai-digest/v<version>` builds the same image in GitHub
+# amd64 host). A tag `v<version>` builds the same image in GitHub
 # Actions and pushes it to ghcr.io instead.
 #
 #     ./buildx.sh 0.1.0

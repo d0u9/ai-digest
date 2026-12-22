@@ -131,7 +131,7 @@ docker run --rm \
 
 ## Development
 
-Node 24. From this directory:
+Node 24.
 
 ```sh
 npm ci
@@ -150,7 +150,10 @@ npm run dev -w web       # the website against that data
 
 builds both architectures and pushes them to Docker Hub as
 `d0u9/ai-digest:0.1.1` and `:latest`, after `docker login`. On an amd64 host
-the arm64 half runs under QEMU. Pushing a tag `ai-digest/v0.1.1` builds the
-same image in GitHub Actions and pushes it to ghcr.io; each change to
-`ai-digest/` on `master` pushes ghcr.io `latest`, versioned by its short commit
-SHA.
+the arm64 half runs under QEMU. Pushing a tag `v0.1.1` builds the same
+image in GitHub Actions and pushes it to ghcr.io; each push to `master`
+updates ghcr.io `latest`, versioned by its short commit SHA. A manual run of
+the `image` workflow on `master` does the same.
+
+The workflow publishes with its own `GITHUB_TOKEN`; the GHCR package must grant
+this repository write access.
