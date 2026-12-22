@@ -77,7 +77,7 @@ key is an error:
 {
   "version": 1,
   "timezone": "Europe/Berlin",
-  "freshrss": {"url": "https://rss.example.com/api/greader.php", "timeout": 30},
+  "freshrss": {"url": "https://rss.example.com", "timeout": 30},
   "codex": {"model": null, "reasoning_effort": null, "timeout": 900},
   "pull": {"since": "24h", "max_window": "7d", "max_chars": 4000, "unread_only": true},
   "users": {
