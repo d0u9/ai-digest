@@ -1,9 +1,12 @@
 # Build ghcr.io/<owner>/ai-digest. A tag v<version> publishes <version>; master
-# pushes and manual runs on master publish latest. See README.md, "Building".
+# pushes, manual runs on master and a run each day publish latest; the daily one
+# brings in the newest codex and base image. See README.md, "Building".
 name: image
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 15 * * *" # UTC; GitHub may start it late
   push:
     branches: ["master"]
     tags: ["v*"]

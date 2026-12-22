@@ -176,7 +176,12 @@ builds both architectures and pushes them to Docker Hub as
 the arm64 half runs under QEMU. Pushing a tag `v0.2.0` builds the same
 image in GitHub Actions and pushes it to ghcr.io; each push to `master`
 updates ghcr.io `latest`, versioned by its short commit SHA. A manual run of
-the `image` workflow on `master` does the same.
+the `image` workflow on `master` does the same, and so does a run each day.
+
+An image has the newest stable codex of the day it was built, so the daily
+`latest` follows codex. A host that must not change by itself uses a version
+instead. GitHub stops the daily run when the repository has had no activity for
+60 days.
 
 The workflow publishes with its own `GITHUB_TOKEN`; the GHCR package must grant
 this repository write access.

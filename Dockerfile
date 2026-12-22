@@ -16,12 +16,19 @@ COPY tool tool
 COPY web web
 RUN npm test --workspace tool && npm run build
 
+# codex: the newest stable release when the image is built, not pinned. ADD asks
+# the server whether the file has changed, so the build cache never keeps an old
+# one, as it would for a download in RUN. The musl build is static.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS codex-amd64
+ADD https://github.com/openai/codex/releases/latest/download/codex-x86_64-unknown-linux-musl.tar.gz /codex.tar.gz
+FROM --platform=$BUILDPLATFORM node:24-alpine AS codex-arm64
+ADD https://github.com/openai/codex/releases/latest/download/codex-aarch64-unknown-linux-musl.tar.gz /codex.tar.gz
+FROM codex-$TARGETARCH AS codex
+RUN tar -xzf /codex.tar.gz -C /tmp && install -m 0755 /tmp/codex-*-unknown-linux-musl /codex
+
 FROM node:24-alpine
 # Links the GHCR package to this repository.
 LABEL org.opencontainers.image.source=https://github.com/d0u9/ai-digest
-ARG TARGETARCH
-# codex from its GitHub release, pinned. The musl build is static.
-ARG CODEX_VERSION=0.154.0
 ARG AI_DIGEST_VERSION=dev
 
 # git and ssh for archive's push; bubblewrap for codex's sandbox. npm and the
@@ -31,16 +38,9 @@ RUN apk add --no-cache git openssh-client bubblewrap \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
-RUN case "$TARGETARCH" in \
-      amd64) arch=x86_64-unknown-linux-musl ;; \
-      arm64) arch=aarch64-unknown-linux-musl ;; \
-      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
-    esac \
- && wget -qO- "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${arch}.tar.gz" \
-    | tar -xzf - -C /tmp \
- && install -m 0755 "/tmp/codex-${arch}" /usr/local/bin/codex \
- && rm -f "/tmp/codex-${arch}"
-
+COPY --from=codex /codex /usr/local/bin/codex
+# A release that does not start here must not be published.
+RUN codex --version
 COPY --from=build /src/tool/dist/ai-digest.mjs /app/ai-digest.mjs
 COPY --from=build /src/tool/assets /app/assets
 COPY --from=build /src/web/dist /app/web

@@ -485,7 +485,8 @@ The configuration holds no secrets. Each secret is a separate mounted file:
 
 ### 7.1 Dockerfile
 
-Two stages:
+Two stages of our own, and between them one per architecture that only downloads
+codex:
 
 1. A `node` stage on `--platform=$BUILDPLATFORM`: `npm ci && npm run build`,
    producing `web/dist/`. The output is static files, the same for every
@@ -495,7 +496,9 @@ Two stages:
 2. The run stage on `node:24-alpine`, kept small:
    - `git` and `openssh-client` from apk. On Debian, `git` pulls in Perl;
      on Alpine it does not.
-   - codex, the static musl release for `TARGETARCH`, pinned.
+   - codex, the static musl build for `TARGETARCH` of the newest stable release
+     at build time. It changes only when an image is built; `codex --version` in
+     the image says which it is. To go back, deploy the earlier image.
    - The tool bundled by esbuild into one file with its two dependencies, so
      no `node_modules` is copied.
    - npm, npx, corepack and yarn removed: nothing runs them at run time.
