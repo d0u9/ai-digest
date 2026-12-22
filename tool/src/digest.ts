@@ -77,7 +77,7 @@ export async function run(log: Logger, config: Config, id: string): Promise<void
       config, channel, date: moment.date, prompts, log,
       ask: (step) => (model, prompt, input, schema) => {
         writeAtomic(spool(`prompts/${sha256(prompt)}.md`), prompt);
-        return runCodex(prompt, input, schema, model, spool(`${id}.${step.id}.codex-failure.txt`));
+        return runCodex(log.with({ step: step.id }), prompt, input, schema, model, spool(`${id}.${step.id}.codex-failure.txt`));
       },
     },
     // Saved before the steps that revise it: a run stopped during them keeps it.

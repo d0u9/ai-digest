@@ -305,6 +305,5 @@ contract.
   read.
 - `common` serves several concerns: mounts, errors, files, time, text and article
   addresses.
-- `codex` drops an error in writing its input silently.
 - `names` in `store` and two addresses that do not parse in `common` drop errors
   silently.

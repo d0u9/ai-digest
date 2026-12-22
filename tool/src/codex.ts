@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { Failure, writeAtomic } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
+import type { Logger } from "./logger.ts";
 import { type Fields, optional, orNull, text, whole } from "./fields.ts";
 
 /** A model as a step uses it. Null leaves the choice to codex. */
@@ -27,7 +28,7 @@ interface Ended { code: string | null; signal?: string | null; timedOut: boolean
 
 /** Runs codex with `input` to its end, or stops it after `timeout` seconds.
  * `code` is its exit status, or the error that kept it from starting. */
-function start(args: string[], input: string, timeout: number): Promise<Ended> {
+function start(log: Logger, args: string[], input: string, timeout: number): Promise<Ended> {
   return new Promise((done) => {
     // How much of each output stream a failure keeps, from its end.
     const most = defaultOf<number>("codex", "failure_tail");
@@ -58,14 +59,14 @@ function start(args: string[], input: string, timeout: number): Promise<Ended> {
     // Something it started may outlive it and hold its output open: then there
     // is no "close", and the answer is in its file all the same.
     child.on("exit", (code, signal) => { timers.push(setTimeout(() => exited(code, signal), defaultOf("codex", "drain_ms"))); });
-    // It may end without reading everything; how it ended says whether that matters.
-    child.stdin.on("error", () => {});
+    // Safe to go on: how it ends says whether what it did not read matters.
+    child.stdin.on("error", (e) => log.debug("codex did not read all its input", { error: e.message }));
     child.stdin.end(input);
   });
 }
 
 /** Asks codex once and returns its answer, which `schema` constrains to T. */
-export async function runCodex<T>(prompt: string, input: string, schema: unknown, codex: Model, failureFile: string): Promise<T> {
+export async function runCodex<T>(log: Logger, prompt: string, input: string, schema: unknown, codex: Model, failureFile: string): Promise<T> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-"));
   try {
     const schemaPath = path.join(tmp, "schema.json");
@@ -85,7 +86,7 @@ export async function runCodex<T>(prompt: string, input: string, schema: unknown
     args.push(prompt);
     // codex echoes its whole input, article text included, so its output
     // never goes to the log. A failure keeps the end of it in the spool.
-    const { code, signal, timedOut, tail } = await start(args, input, codex.timeout);
+    const { code, signal, timedOut, tail } = await start(log, args, input, codex.timeout);
     if (code === "ENOENT") throw new Failure("codex not found");
     if (timedOut || code !== "0") {
       if (tail) writeAtomic(failureFile, tail);
