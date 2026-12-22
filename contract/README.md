@@ -13,7 +13,7 @@ uses.
   `science-weekly` is neither a person nor daily.
 
 `tool/test/contract.test.ts` checks the examples against the schema and the
-rules below.
+rules below; `tool/test/tool.test.ts` does the same for what `index` writes.
 
 ## Model
 
@@ -126,6 +126,6 @@ stays in the data repository.
 
 ## Status
 
-`index` does not write this format yet; it still writes the one in
-[DESIGN.md](../DESIGN.md), section 9.1. This contract replaces that one, with
-its readers, in a single change.
+`index` writes this format; [DESIGN.md](../DESIGN.md), section 9.1, says how it
+derives it. The pages in `web/` still read the format before it and are to be
+deleted.

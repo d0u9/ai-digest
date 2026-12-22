@@ -365,13 +365,6 @@ export function now(config: Config): Moment {
   return zoned(Date.now(), config.timezone);
 }
 
-// ---- places in the data repository -----------------------------------------
-
-/** `root/2026/09/27` for the date `2026-09-27`. */
-export function dayDir(root: string, date: string): string {
-  return path.join(root, ...date.split("-"));
-}
-
 // ---- files -------------------------------------------------------------------
 
 export function readJson<T>(file: string): T | null {

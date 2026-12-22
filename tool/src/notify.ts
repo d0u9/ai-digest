@@ -1,4 +1,4 @@
-// notify: tell a reader such as n8n that data/latest.json may have changed.
+// notify: tell a reader such as n8n that data/index.json may have changed.
 //
 // An empty POST to one URL, run after index. It needs no mount and no secret,
 // only the network the reader is on. A failure is reported; the caller

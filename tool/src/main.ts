@@ -18,8 +18,8 @@ const USAGE = `usage: ai-digest <command> [options]
   pull --user U       fetch U's articles from FreshRSS into the spool
   digest --user U     have codex digest U's articles; fetch the day's weather
   archive [--no-push | --require-push] commit the spool to the data repository and push
-  index [--all]       generate the website's data from the data repository
-  notify --url U      POST to U that data/latest.json may have changed
+  index               publish the data repository's digests as the news data contract says
+  notify --url U      POST to U that data/index.json may have changed
   publish-web         copy the pages into the web root
   --version`;
 
@@ -33,7 +33,6 @@ export async function main(argv: string[]): Promise<void> {
     args: rest,
     options: {
       user: { type: "string" },
-      all: { type: "boolean", default: false },
       url: { type: "string" },
       "no-push": { type: "boolean", default: false },
       "require-push": { type: "boolean", default: false },
@@ -54,7 +53,7 @@ export async function main(argv: string[]): Promise<void> {
         throw new Failure("--no-push and --require-push are mutually exclusive");
       }
       return archive.run(loadConfig(), !values["no-push"], values["require-push"]);
-    case "index": return indexer.run(loadConfig(), values.all);
+    case "index": return indexer.run(loadConfig());
     case "notify": return notify.run(need("url"));
     case "publish-web": return publishWeb.run();
     default:

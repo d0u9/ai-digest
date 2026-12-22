@@ -251,8 +251,8 @@ change to the configuration, build arguments or run-time needs updates the READM
 
 ### Guards
 
-`tool/test/contract.test.ts` guards the news data contract. No test guards the
-other rules yet; they are kept by review.
+`tool/test/contract.test.ts` and `tool/test/tool.test.ts` guard the news data
+contract. No test guards the other rules yet; they are kept by review.
 
 ### Rules kept by review
 
@@ -268,8 +268,9 @@ other rules yet; they are kept by review.
 
 ### Known violations
 
-- The page text of `web/` is Chinese in the components, without locale catalogs, and
-  several `catch`es there drop errors silently.
+- `web/` reads the format before the contract, so its pages do not work with
+  what `index` writes. Its page text is Chinese in the components, without locale
+  catalogs, and several `catch`es drop errors silently.
 - `archive`, `indexer`, `publish-web` and `digest` change files directly.
 - `main` names every command and its options.
 - In code: service URLs, the mounts' default paths, the lists of HTML tags in

@@ -106,11 +106,6 @@ function readRows<T>(file: string): T[] {
   return fs.existsSync(file) ? readJsonl<T>(file) : [];
 }
 
-/** Every date with a digest, weather or markets, oldest first. */
-export function allDates(): string[] {
-  return [...new Set([...digestDates(), ...dates("weather", ".json"), ...dates("markets", ".json")])].sort();
-}
-
 /** Every date with at least one digest, oldest first. */
 export function digestDates(): string[] {
   return dates("digests");

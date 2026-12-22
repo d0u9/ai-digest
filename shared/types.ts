@@ -39,7 +39,7 @@ export interface Window {
 }
 
 /** A digest with the metadata of the articles it refers to: the spool's
- * `<user>.json` and the website's `days/YYYY/MM/DD/<user>.json`. The data
+ * `<user>.json`, and what `index` publishes from. The data
  * repository keeps it as a StoredDigest, its articles in articles/. */
 export interface Digest {
   version: 1;
@@ -145,13 +145,6 @@ export interface SiteIndex {
     weather: { name: string; latitude: number; longitude: number }[];
     links: LinkGroup[]; clocks: Clock[]; holidays: HolidayRegion[]; markets: MarketsConfig;
   }>;
-}
-
-/** `data/latest.json` on the website: each person's newest digest (9.1). */
-export interface Latest {
-  generated_at: string;
-  /** `path` is relative to latest.json. */
-  digests: Record<string, { date: string; generated_at: string; path: string }>;
 }
 
 /** `data/months/YYYY-MM.json` on the website (9.1). */

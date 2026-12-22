@@ -62,9 +62,9 @@ ai-digest/
   package.json         npm workspaces: tool, web; one lockfile
   tsconfig.base.json
   contract/            the news data contract with its readers: rules, JSON
-                       Schema and examples; it will replace 9.1
+                       Schema and examples (9.1)
   shared/
-    types.ts           the data formats (5, 9.1), imported by tool and web
+    types.ts           the data formats (5, contract/), imported by tool and web
   tool/                the command-line program, TypeScript on Node
     src/
       main.ts          subcommand dispatch
@@ -73,9 +73,9 @@ ai-digest/
       markets.ts       fetch the exchange rates and quotes
       store.ts         the data repository's layout, read and written only here (5.1)
       archive.ts       write to the data repository and push
-      indexer.ts       generate the website's data from the data repository
+      indexer.ts       publish the digests as the contract says (9.1)
       publish-web.ts   copy the page files into the web root
-      notify.ts        tell a reader such as n8n that latest.json may have changed
+      notify.ts        tell a reader such as n8n that index.json may have changed
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
@@ -110,8 +110,8 @@ ai-digest-data/
   **prompt hash** (a digest's `run.prompt_sha256` and `prompts/`), and a
   quote's **symbol** or a rate's **base/quote** (markets).
 - Directories go by `year/month/day`, so no level grows large.
-- Only raw data. The website's indexes, month files and digests joined with
-  their articles are derived by `index` and are not committed here.
+- Only raw data. The published channels, archives and issues are derived by
+  `index` and are not committed here.
 - `tool/src/store.ts` is the only code that knows this layout; every command
   reads and writes the repository through it.
 - One digest and one pull list per person per day. Running the same day
@@ -157,9 +157,8 @@ ai-digest-data/
   (shared plus personal). The prompt itself is stored as
   `prompts/<sha256>.md`, once per distinct text.
 - Articles appear by ID only; their metadata is in that day's `articles/`
-  file. The website's copy (9.1), and the spool's, carry an `articles` map
-  of only the selected ones, joined in by `index`, so the page reads one
-  small file.
+  file. The spool's copy carries an `articles` map of only the selected ones;
+  `index` joins them again for the published issue (9.1).
 - Article IDs: 5.5.
 
 ### 5.3 Weather and markets: `weather/` and `markets/`
@@ -210,8 +209,8 @@ first run, with the day's values only:
   published on working days), quotes from Yahoo Finance's chart endpoint;
   neither needs a key.
 - The trend line's `history` is not stored: each day would repeat the month
-  before it. `index` rebuilds it from the stored days, the last 31 of them,
-  joined by symbol or base/quote, and the website's `index.json` carries it.
+  before it. `readMarkets` in `store.ts` rebuilds it from the stored days, the
+  last 31 of them, joined by symbol or base/quote. Nothing publishes it now.
   A rate or quote added to the configuration starts with a short line.
 - An item that cannot be had is left out; with none at all, the file is not
   written.
@@ -345,8 +344,7 @@ The deployment renders one directory and bind-mounts it read-only at
 
 - `links`: groups of links shown as cards on the dashboard, such as public
   pages to look up exchange rates or quotes. Only `http` and `https` links are
-  accepted. The image has none of its own; `index` copies them into
-  `index.json`.
+  accepted. The image has none of its own. Nothing publishes them now.
 - `clocks`: clocks on the dashboard, a name and an IANA time zone
   each.
 - `holidays`: whose public holidays the calendar card lists, by ISO 3166
@@ -466,9 +464,9 @@ mounts and network it needs:
 | `pull --user U` | fetch articles, mark `skip_feeds`, write JSON Lines | internal (to FreshRSS) | config, U's FreshRSS password, data clone (read-only, for the window) |
 | `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login, data clone (read-only, for the day's weather and markets) |
 | `archive` | write to the data repository, commit, push | internet (to GitHub) | config, data clone, deploy key |
-| `index` | generate the website's data from the data repository | none | data clone (read-only), web root |
+| `index` | publish the digests as the news data contract says | none | data clone (read-only), web root |
 | `publish-web` | copy `/app/web` into the web root | none | web root |
-| `notify` | empty POST to a reader that `latest.json` may have changed | the reader's network only | none |
+| `notify` | empty POST to a reader that `index.json` may have changed | the reader's network only | none |
 
 Steps pass files through a spool directory, so each one can be
 inspected when something goes wrong.
@@ -485,7 +483,7 @@ for each person:
             (no articles, or none selected: no U.json, this person stops here today)
 then once:
   archive → move the spool files into the data repository, one commit, push
-  index   → regenerate the website's data
+  index   → publish the news data (9.1)
   notify  → optionally, tell a reader such as n8n (a failure is not the run's)
 ```
 
@@ -538,93 +536,49 @@ each digest, so gaps can be checked.
 
 ### 9.1 Website data, generated by `index`
 
-The news data contract in [`contract/`](contract/README.md) will replace this
-format; `index` does not write it yet.
+The format is the news data contract, [`contract/`](contract/README.md): one
+channel per person, one issue per digest, one archive per month. This section
+says only how `index` derives it.
 
 ```
-<web root>/
-  index.html, assets/…       pages, placed by publish-web
-  data/
-    index.json               people, months, latest day, latest weather and markets
-    months/2026-09.json      each day of the month: weather, per-person counts and summaries
-    days/2026/09/27/alice.json   the digest joined with its articles (5.2)
-    latest.json              each person's newest digest, for readers other than the site
+<web root>/data/
+  index.json                                      the channels; the only file that changes
+  channels/alice/channel.<hash>.json              alice's newest issue and archives
+  channels/alice/archive-2026-09.<hash>.json      a month's issues, without their stories
+  channels/alice/issues/2026-09-27.<hash>.json    one digest joined with its articles
 ```
 
-`index.json`:
+| Contract | From |
+|---|---|
+| Channel `id` and `title` | the person's name; configured people first, in their order, then anyone else with a digest |
+| Issue `id` and `date` | the digest's date |
+| `headline` | the title of the first highlight |
+| Story | one article, under its article ID (5.5); its `summary` is the first note on it |
+| `stats.articles_received` | `stats.pulled` |
 
-```json
-{
-  "version": 1,
-  "generated_at": "…",
-  "users": ["alice", "bob"],
-  "months": [{"month": "2026-09", "days": 27, "users": ["alice", "bob"]}],
-  "latest": {"date": "2026-09-27", "weather": {"…": "that day's weather.json"},
-             "markets": {"…": "the latest markets, history rebuilt (5.3)"}},
-  "markets": {"rates": ["…"], "quotes": ["…"]},
-  "links": [{"title": "Rates", "items": [{"name": "…", "url": "…"}]}],
-  "clocks": [{"name": "…", "timezone": "…"}],
-  "holidays": [{"name": "…", "country": "AU", "region": "AU-NSW"}]
-}
-```
-
-`months/2026-09.json`:
-
-```json
-{
-  "version": 1,
-  "month": "2026-09",
-  "users": ["alice", "bob"],
-  "days": [
-    {
-      "date": "2026-09-27",
-      "weather": [{"name": "Springfield", "code": 51, "min": 14.0, "max": 16.7}],
-      "digests": {
-        "alice": {"selected": 15, "summary": "…", "top": "title of the first highlight"},
-        "bob": {"selected": 12, "summary": "…", "top": "…"}
-      }
-    }
-  ]
-}
-```
-
-- A month file's `users` lists only people with at least one digest that
-  month. Someone added later appears from their first month on; someone who
-  stops disappears from later months; earlier months do not change.
-- Every file is bounded: a month file holds at most 31 days, and
-  `index.json` grows by 12 entries a year.
-- By default `index` rebuilds only the current month's file and `index.json`
-  and copies the day's digests. It also rebuilds an earlier month whose days
-  or people differ from the data repository's, as after a digest archived
-  late. `index --all` rebuilds everything, for a format upgrade or a repair.
-- Each file is written to a temporary name and renamed into place, so a
-  browser never reads half a file.
-
-`latest.json` is the interface for other programs, such as a data hub that
-picks up each new digest. They read only `latest.json` and the day files it
-points at; `index.json` and `months/` belong to the site and may change with
-it.
-
-```json
-{
-  "generated_at": "…",
-  "digests": {
-    "alice": {"date": "2026-09-27", "generated_at": "…", "path": "days/2026/09/27/alice.json"},
-    "bob": {"date": "2026-09-26", "generated_at": "…", "path": "days/2026/09/26/bob.json"}
-  }
-}
-```
-
-- Each person points at their own newest digest: someone whose run failed
-  today still points at the previous one. `path` is relative to
-  `latest.json`.
-- A reader compares each person's `generated_at` with the one it saw last to
-  find new digests, including a rerun on the same date.
-- It is written after everything else, so every file it names exists.
-- It carries no version. A change to it is made in its readers at the same
-  time.
+- An empty text, a link that is not `http` or `https` or has credentials, and
+  a time without an offset are left out. A section without a title gets `-`.
+- An article whose metadata `articles/` does not have is left out and logged;
+  a section left with no story goes with it.
+- A digest that cannot be read, because a stored file is damaged, is logged
+  and left out. The rest is published, and `index` then exits with an error;
+  it comes back on the first run after the repair.
+- Every run derives everything, so nothing can be stale and there is no state
+  to keep. Reading three years for two people takes about three seconds.
+- `<hash>` is the start of the SHA-256 of the content. A file already there
+  with that content is not written again.
+- `index.json` is replaced last. Then files under `channels/` that it no
+  longer leads to are cleaned up: a file in use has the modification time 0,
+  the first run that finds it out of use sets the current time, and a run more
+  than a day later deletes it.
+- `index` touches nothing else under `data/`. After an upgrade from a version
+  that wrote `months/`, `days/` and `latest.json`, those stay until removed by
+  hand.
 
 ### 9.2 Pages
+
+These pages read the format before the contract, so they do not work with what
+`index` writes now. They are to be replaced by a separate project and deleted.
 
 React, Vite and TypeScript. Routes use the hash, so the web server needs no
 rewrite rules:
@@ -673,7 +627,7 @@ The deployment configuration shrinks to deployment only:
   4. Clone the data repository if there is no clone yet; if there is no
      deploy key, explain how to create one and add it on GitHub, limited to
      that repository, with write access.
-  5. Run `publish-web`, then `index --all`.
+  5. Run `publish-web`, then `index`.
 - Changing the configuration, prompts included: render again and re-run
   `install.sh`. No new image.
 - Upgrading: change `version`, render again, re-run `install.sh`.
@@ -686,9 +640,8 @@ by the deploying user. It is never put in an image or in any repository.
 
 - **Per-person access control.** Anyone who can open the website can read
   everyone's digests. If needed, the web server can require a login per
-  person and allow only that person's `days/*/*/*/<user>.json`; month files
-  carry every person's summary, so they would have to be split per person
-  too.
+  person and allow only that person's `data/channels/<user>/`; `index.json`
+  names every person but holds nothing of their digests.
 - **Registries reachable from China.** When a host there needs the image,
   the workflow also pushes to a registry such as Alibaba Cloud ACR, and that
   host's deployment overrides the image address.

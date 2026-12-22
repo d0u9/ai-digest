@@ -162,5 +162,5 @@ config.users.bob!.dashboard = {
   markets: { rates: [{ base: "USD", quote: "JPY" }], quotes: QUOTES.slice(3, 5).map(([name, symbol]) => ({ name, symbol })) },
   links: [{ title: "Bob's", items: [{ name: "Example", url: "https://example.net/" }] }],
 };
-run(config, true);
+run(config);
 fs.rmSync(data, { recursive: true, force: true });

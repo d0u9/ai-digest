@@ -21,8 +21,8 @@ ghcr.io/d0u9/ai-digest:latest         the same, from GitHub Actions on master
 ai-digest pull --user U       fetch U's articles from FreshRSS into the spool
 ai-digest digest --user U     have codex digest U's articles; fetch the day's weather
 ai-digest archive [--no-push | --require-push] commit the spool to the data repository and push
-ai-digest index [--all]       generate the website's data from the data repository
-ai-digest notify --url U      POST to U that data/latest.json may have changed
+ai-digest index               publish the digests as the news data contract says
+ai-digest notify --url U      POST to U that data/index.json may have changed
 ai-digest publish-web         copy the pages into the web root
 ai-digest --version
 ```
@@ -32,7 +32,24 @@ A daily run is `pull` and `digest` for each person, then `archive` and
 that must not write to the data repository. Use `archive --require-push` to
 return an error when the remote push fails while keeping the local commit.
 After installing or upgrading,
-run `publish-web` and `index --all`.
+run `publish-web` and `index`.
+
+## Published data
+
+`index` writes JSON files under `/web/data` for any reader; their format is
+the [news data contract](contract/README.md). Serve `data/index.json` with
+`Cache-Control: no-cache` and everything under `data/channels/` as `immutable`.
+The pages in `web/` do not read this format; a separate project will replace
+them.
+
+Versions before the contract wrote `data/months/`, `data/days/` and
+`data/latest.json` instead. `index` neither updates nor deletes these: a reader
+left on them sees old news without an error, and digests deleted since stay
+readable. When upgrading, first move every reader to `data/index.json`, then
+delete the three by hand.
+
+`index` leaves out a digest it cannot read, publishes the rest and exits with
+an error; its log names the file to repair.
 
 ## Mounts
 

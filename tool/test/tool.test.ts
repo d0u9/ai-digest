@@ -8,14 +8,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { Digest, Latest, Month, PulledArticle, SiteIndex } from "../../shared/types.ts";
+import type { Article, Digest, NewsChannel, NewsIndex, NewsIssue, PulledArticle } from "../../shared/types.ts";
 import * as archive from "../src/archive.ts";
-import { Failure, articleId, dayDir, loadConfig, writeJson, zoned } from "../src/common.ts";
+import { Failure, articleId, loadConfig, writeJson, zoned } from "../src/common.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
 import * as notify from "../src/notify.ts";
 import * as pull from "../src/pull.ts";
 import * as store from "../src/store.ts";
+import { contractProblems } from "./contract.ts";
 
 const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -192,34 +193,10 @@ test("a daily run: pull, digest, archive, index", async () => {
   assert.match(log.stdout, /alice 2/);
 
   indexer.run(config);
-  const index = read<SiteIndex>(dir("web/data/index.json"));
-  assert.deepEqual(index.users, ["alice", "bob"]);
-  const month = read<Month>(dir(`web/data/months/${d.date.slice(0, 7)}.json`));
-  assert.deepEqual(month.users, ["alice"]);
-  assert.equal(month.days[0]!.digests.alice!.top, "Story 1");
-  const site = read<Digest>(path.join(dayDir(dir("web/data/days"), d.date), "alice.json"));
-  assert.deepEqual(Object.keys(site.articles).sort(), Object.keys(d.articles).sort());
-
-  // A digest deleted from the data repository leaves the site too.
-  fs.rmSync(inRepo("digests", d.date, "alice.json"));
-  indexer.run(config);
-  assert.ok(!fs.existsSync(path.join(dayDir(dir("web/data/days"), d.date), "alice.json")));
-});
-
-test("latest.json points each person at their newest digest", () => {
-  const put = (date: string, user: string) => writeJson(inRepo("digests", date, `${user}.json`), {
-    user, date, generated_at: `${date}T06:00:00Z`, summary: "s", highlights: [], sections: [],
-  });
-  put("2026-09-26", "alice");
-  put("2026-09-26", "bob");
-  put("2026-09-27", "alice"); // bob failed on the 27th
-  indexer.run(loadConfig());
-  const latest = read<Latest>(dir("web/data/latest.json"));
-  assert.deepEqual(latest.digests, {
-    alice: { date: "2026-09-27", generated_at: "2026-09-27T06:00:00Z", path: "days/2026/09/27/alice.json" },
-    bob: { date: "2026-09-26", generated_at: "2026-09-26T06:00:00Z", path: "days/2026/09/26/bob.json" },
-  });
-  for (const d of Object.values(latest.digests)) assert.ok(fs.existsSync(path.join(dir("web/data"), d.path)));
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+  const { latest } = newsOf("alice").channel;
+  assert.equal(latest!.headline, "Story 1");
+  assert.deepEqual(latest!.stats, { stories: 2, articles_received: 3 });
 });
 
 test("the pull window continues from the previous digest, up to the cap", () => {
@@ -258,27 +235,6 @@ test("archive dates a run with no digest by its pull", async () => {
   fs.copyFileSync(dir("spool/alice.pulled.jsonl"), dir("spool/bob.pulled.jsonl"));
   archive.run(config, false);
   assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "bob.jsonl")));
-});
-
-test("index rebuilds an earlier month that a late digest joined", () => {
-  const config = loadConfig();
-  const put = (user: string, date: string) => store.putRun(date, user, {
-    version: 1, user, date, generated_at: "g", run: {}, stats: { sent: 1, selected: 0 },
-    summary: "s", highlights: [], sections: [], articles: {},
-  }, []);
-  const month = dir("web/data/months/2026-01.json");
-  put("alice", "2026-01-30");
-  indexer.run(config);
-  put("alice", "2026-02-01");
-  indexer.run(config);
-  const before = fs.statSync(month).ino;
-  indexer.run(config);
-  assert.equal(fs.statSync(month).ino, before, "an unchanged month is not rewritten");
-  put("bob", "2026-01-31");
-  indexer.run(config);
-  const latest = read<Latest>(dir("web/data/latest.json"));
-  assert.ok(fs.existsSync(path.join(dir("web/data"), latest.digests.bob!.path)));
-  assert.deepEqual(read<Month>(month).days.map((d) => d.date), ["2026-01-31", "2026-01-30"]);
 });
 
 test("codex missing leaves no failure file", async () => {
@@ -347,4 +303,175 @@ test("archive commits nothing on a day with no digest", () => {
   const log = spawnSync("git", ["-C", dir("data"), "log", "--oneline"], { encoding: "utf8" });
   assert.equal(log.stdout.trim(), "");
   assert.ok(fs.existsSync(dir("spool/weather.json")));
+});
+
+// ---- index: what it publishes keeps the contract -------------------------------
+
+const metadata = (title: string, more: Partial<Article> = {}): Article =>
+  ({ title, url: "https://news.example/a", feed: "Example News", site: "news.example", published: "2026-01-01T00:00:00.000Z", ...more });
+
+/** Stores a digest of one article, with `change` made to it. */
+function putDigest(user: string, date: string, change: Partial<Digest> = {}): void {
+  store.putRun(date, user, {
+    version: 1, user, date, generated_at: `${date}T06:00:00Z`, run: {}, stats: { sent: 1, selected: 1 },
+    summary: "s", highlights: [{ article: "a1", why: "w" }],
+    sections: [{ title: "World", summary: "g", items: [{ article: "a1", note: "n" }] }],
+    articles: { a1: metadata("Story 1") }, ...change,
+  }, []);
+}
+
+/** A person's channel and the path of its file, and the path and content of their newest issue. */
+function newsOf(user: string) {
+  const index = read<NewsIndex>(dir("web/data/index.json"));
+  const file = path.join(dir("web/data"), index.channels.find((c) => c.id === user)!.href);
+  const channel = read<NewsChannel>(file);
+  const issueFile = channel.latest && path.join(path.dirname(file), channel.latest.href);
+  return { file, channel, issueFile, issue: issueFile ? read<NewsIssue>(issueFile) : undefined };
+}
+
+/** Every file under the web root's data, with its content. */
+const published = () => new Map(fs.readdirSync(dir("web/data"), { recursive: true, encoding: "utf8" })
+  .map((f) => path.join(dir("web/data"), f)).filter((f) => fs.statSync(f).isFile())
+  .map((f) => [f, fs.readFileSync(f, "utf8")]));
+
+test("index publishes every person, configured first, and every month", () => {
+  putDigest("zoe", "2026-01-30"); // no longer configured
+  putDigest("alice", "2026-01-30");
+  putDigest("alice", "2026-01-31");
+  putDigest("alice", "2026-02-01");
+  indexer.run(loadConfig());
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+  assert.deepEqual(read<NewsIndex>(dir("web/data/index.json")).channels.map((c) => c.id), ["alice", "bob", "zoe"]);
+  const { channel } = newsOf("alice");
+  assert.deepEqual(channel.archives.map((a) => [a.from, a.to, a.issues]),
+    [["2026-02-01", "2026-02-01", 1], ["2026-01-30", "2026-01-31", 2]]);
+  assert.equal(channel.latest!.date, "2026-02-01");
+  assert.equal(newsOf("bob").channel.latest, undefined);
+});
+
+test("index leaves out what is unknown, unsafe or without metadata", () => {
+  const item = (article: string, note = "") => ({ article, note });
+  putDigest("alice", "2026-01-30", {
+    summary: " ",
+    highlights: [{ article: "gone", why: "w" }, { article: "a1", why: "" }, { article: "a1", why: "again" }],
+    sections: [
+      { title: "World\nnews", summary: "", items: [item("a1"), item("a1", "twice"), item("a2")] },
+      { title: "", summary: "", items: [item("a1", "later"), item("a3"), item("a4")] },
+      { title: "Empty", summary: "s", items: [item("gone")] },
+    ],
+    articles: {
+      a1: metadata("Two\n lines", { url: "https://a:b@news.example/", published: "2026-01-01 00:00" }),
+      a2: metadata("", { url: "javascript:alert(1)", feed: "", site: "", published: "yesterday" }),
+      a4: metadata("Far", { url: "", feed: "", published: "+058000-01-01T00:00:00.000Z" }),
+      a3: metadata("Spaced", { url: "https://news.example/the bridge", site: "" }),
+    },
+  });
+  indexer.run(loadConfig());
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+  const { version: _v, channel: _c, generated_at: _g, ...issue } = newsOf("alice").issue!;
+  assert.deepEqual(issue, {
+    id: "2026-01-30", date: "2026-01-30", headline: "Two lines", stats: { stories: 3 },
+    highlights: [{ story: "a1" }],
+    sections: [{ title: "World news", stories: ["a1"] }, { title: "-", stories: ["a1", "a3", "a4"] }],
+    stories: {
+      a1: { title: "Two lines", summary: "twice", articles: [{ title: "Two lines", source: { name: "Example News", site: "news.example" } }] },
+      a3: { title: "Spaced", articles: [{
+        title: "Spaced", url: "https://news.example/the%20bridge", published_at: "2026-01-01T00:00:00.000Z", source: { name: "Example News" },
+      }] },
+      a4: { title: "Far", articles: [{ title: "Far" }] },
+    },
+  });
+});
+
+test("index never changes a published file; only what differs gets a new name", () => {
+  const config = loadConfig();
+  putDigest("alice", "2026-01-31");
+  putDigest("alice", "2026-02-01");
+  putDigest("bob", "2026-02-01");
+  indexer.run(config);
+  const before = published();
+  const [alice, bob] = [newsOf("alice"), newsOf("bob")];
+  const inode = fs.statSync(alice.file).ino;
+  indexer.run(config);
+  assert.deepEqual([...published().keys()], [...before.keys()], "the same digests give the same files");
+  assert.equal(fs.statSync(alice.file).ino, inode, "a file already there is not written again");
+
+  putDigest("alice", "2026-02-01", { generated_at: "2026-02-01T09:00:00Z" });
+  indexer.run(config);
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+  const after = published();
+  for (const [file, content] of before) {
+    if (file !== dir("web/data/index.json")) assert.equal(after.get(file), content, file);
+  }
+  assert.notEqual(newsOf("alice").file, alice.file);
+  assert.equal(newsOf("alice").channel.archives[1]!.href, alice.channel.archives[1]!.href);
+  assert.equal(newsOf("bob").file, bob.file);
+});
+
+test("index publishes the rest when a stored file is damaged, then fails", () => {
+  const config = loadConfig();
+  putDigest("alice", "2026-01-30");
+  putDigest("alice", "2026-01-31");
+  putDigest("bob", "2026-01-31");
+  const damaged = inRepo("articles", "2026-01", "30.jsonl");
+  const whole = fs.readFileSync(damaged, "utf8");
+  fs.appendFileSync(damaged, "<<<<<<< HEAD\n");
+  assert.throws(() => indexer.run(config), (e) => e instanceof Failure && /1 digests could not be read/.test(e.message));
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+  assert.deepEqual(newsOf("alice").channel.archives.map((a) => a.issues), [1]);
+  assert.ok(newsOf("bob").issue);
+  fs.writeFileSync(damaged, whole);
+  indexer.run(config);
+  assert.deepEqual(newsOf("alice").channel.archives.map((a) => a.issues), [2]);
+});
+
+test("index repairs a file that a power loss cut short", () => {
+  putDigest("alice", "2026-01-31");
+  indexer.run(loadConfig());
+  fs.truncateSync(newsOf("alice").issueFile!, 0);
+  indexer.run(loadConfig());
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+});
+
+test("index deletes a file a day after nothing leads to it, not before", () => {
+  const config = loadConfig();
+  const ago = (file: string, hours: number) => {
+    const at = Date.now() / 1000 - hours * 3600;
+    fs.utimesSync(file, at, at);
+  };
+  putDigest("alice", "2026-01-30");
+  putDigest("alice", "2026-01-31");
+  indexer.run(config);
+  const old = newsOf("alice").issueFile!;
+  const other = dir("web/data/latest.json");
+  fs.writeFileSync(other, "{}");
+  ago(other, 1000);
+
+  fs.rmSync(inRepo("digests", "2026-01-31", "alice.json"));
+  indexer.run(config);
+  assert.equal(newsOf("alice").channel.latest!.date, "2026-01-30");
+  assert.ok(fs.existsSync(old), "kept, however old it is, when it has only just gone out of use");
+  ago(old, 23);
+  indexer.run(config);
+  assert.ok(fs.existsSync(old));
+  ago(old, 25);
+  indexer.run(config);
+  assert.ok(!fs.existsSync(old));
+  assert.ok(fs.existsSync(other), "only channels/ is cleaned");
+  assert.deepEqual(contractProblems(dir("web/data")), []);
+});
+
+test("index keeps a file that comes back into use", () => {
+  const config = loadConfig();
+  putDigest("alice", "2026-01-31");
+  indexer.run(config);
+  const file = newsOf("alice").issueFile!;
+  putDigest("alice", "2026-01-31", { summary: "other" });
+  indexer.run(config);
+  putDigest("alice", "2026-01-31");
+  indexer.run(config);
+  assert.equal(newsOf("alice").issueFile, file);
+  putDigest("alice", "2026-01-31", { summary: "other" });
+  indexer.run(config);
+  assert.ok(Date.now() - fs.statSync(file).mtimeMs < 60_000, "its day starts again");
 });

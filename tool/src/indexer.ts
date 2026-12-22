@@ -1,140 +1,181 @@
-// index: generate the website's data from the data repository (DESIGN 9.1).
+// index: publish the data repository's digests as the news data contract
+// describes (contract/README.md): a channel per person, an issue per digest,
+// an archive per month.
 //
-//     <web>/data/index.json                    people, months, the latest weather and markets, links, clocks, holidays
-//     <web>/data/months/YYYY-MM.json           each day of the month
-//     <web>/data/days/YYYY/MM/DD/<user>.json   the digests, joined with their articles
-//     <web>/data/latest.json                   each person's newest digest, for other readers
+//     <web>/data/index.json                                 the channels; the only file that changes
+//     <web>/data/channels/<user>/channel.<hash>.json        their newest issue and their archives
+//     <web>/data/channels/<user>/archive-YYYY-MM.<hash>.json
+//     <web>/data/channels/<user>/issues/YYYY-MM-DD.<hash>.json
 //
-// By default only the latest month is rebuilt, and any whose days or people no
-// longer match the data repository; `--all` rebuilds every month.
+// Everything is derived on every run. A name holds its content's hash, so what
+// did not change is not written again, and nothing can be out of date.
 
 import fs from "node:fs";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
-import type { Latest, Markets, Month, SiteIndex, Weather } from "../../shared/types.ts";
-import { type Config, dashboardFor, dayDir, dirs, log, now, ordered, readJson, writeJson } from "./common.ts";
-import { allDates, digestUsers, readDigest, readMarkets, readStoredDigest, readWeather } from "./store.ts";
+import type {
+  Article, Digest, NewsArchive, NewsArticle, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry, NewsStory,
+} from "../../shared/types.ts";
+import { type Config, Failure, dirs, log, now, ordered, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { digestDates, digestUsers, readDigest } from "./store.ts";
 
-function dayEntry(config: Config, date: string): Month["days"][number] {
-  const weather = readWeather(date);
-  const digests: Month["days"][number]["digests"] = {};
-  for (const user of ordered(config, digestUsers(date))) {
-    const d = readDigest(date, user)!;
-    const first = d.highlights[0];
-    digests[user] = {
-      selected: Object.keys(d.articles).length,
-      summary: d.summary,
-      top: first ? d.articles[first.article]?.title ?? "" : "",
-    };
-  }
-  return {
-    date,
-    weather: weather ? weather.places.map((p) => ({ name: p.name, ...p.today })) : [],
-    digests,
+/** How long a file outlives the last index.json that led to it, in milliseconds. */
+const GRACE = 24 * 60 * 60 * 1000;
+/** The modification time of every file index.json leads to. `sweep` sets the
+ * real time once nothing leads to a file any more, and counts from there. */
+const IN_USE = 0;
+
+// ---- a digest as an issue ------------------------------------------------------
+
+// What is not known is undefined here, which JSON leaves out.
+const text = (value: string): string | undefined => value.trim() || undefined;
+const line = (value: string): string | undefined => text(value.replace(/\s+/g, " "));
+
+/** An http or https link without credentials, in the form URL gives it. */
+function link(value: string): string | undefined {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  return url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
+}
+
+/** A time that says its offset; without one, the moment is not known. A year
+ * past 9999, from a feed's broken clock, has no RFC 3339 form. */
+function time(value: string): string | undefined {
+  if (!/(Z|[+-]\d\d:\d\d)$/.test(value) || Number.isNaN(Date.parse(value))) return undefined;
+  const iso = new Date(value).toISOString();
+  return /^\d{4}-/.test(iso) ? iso : undefined;
+}
+
+function newsArticle(a: Article): NewsArticle | null {
+  const name = line(a.feed);
+  const article: NewsArticle = {
+    title: line(a.title), url: link(a.url), published_at: time(a.published),
+    source: name ? { name, site: text(a.site) } : undefined,
   };
+  return Object.values(article).some((v) => v !== undefined) ? article : null;
 }
 
-function buildMonth(config: Config, month: string, dates: string[]): Month {
-  const entries = [...dates].sort().reverse().map((d) => dayEntry(config, d));
+/** Each article a digest names is a story of its own, under the article's ID. */
+function storiesOf(d: Digest): Map<string, NewsStory> {
+  const items = d.sections.flatMap((s) => s.items);
+  const named = new Set([...d.highlights, ...items].map((x) => x.article));
+  const stories = new Map<string, NewsStory>();
+  for (const id of named) {
+    const article = d.articles[id] && newsArticle(d.articles[id]);
+    if (!article) continue;
+    const notes = items.filter((i) => i.article === id).map((i) => text(i.note));
+    stories.set(id, { title: article.title, summary: notes.find(Boolean), articles: [article] });
+  }
+  if (stories.size < named.size) {
+    log("index", `${d.user} ${d.date}: left out ${named.size - stories.size} articles without metadata`);
+  }
+  return stories;
+}
+
+function issueOf(d: Digest): NewsIssue {
+  const stories = storiesOf(d);
+  const known = (ids: string[]) => [...new Set(ids)].filter((id) => stories.has(id));
+  const highlights = known(d.highlights.map((h) => h.article)).map((story) => ({
+    story, why: text(d.highlights.find((h) => h.article === story)!.why),
+  }));
   return {
-    version: 1, month,
-    users: ordered(config, entries.flatMap((e) => Object.keys(e.digests))),
-    days: entries,
-  };
-}
-
-/**
- * Writes a month's digests into the web root, each joined with its articles.
- * Anything there that the data repository no longer has -- a day or a
- * person's digest deleted or rerun away -- is removed, or the site would keep
- * serving it.
- */
-function copyDays(month: string, dates: string[]): void {
-  const days = path.join(dirs.web, "data", "days");
-  const monthDir = path.join(days, ...month.split("-"));
-  const keep = new Set(dates.map((date) => dayDir(days, date)));
-  for (const name of fs.existsSync(monthDir) ? fs.readdirSync(monthDir) : []) {
-    const stale = path.join(monthDir, name);
-    if (!keep.has(stale)) fs.rmSync(stale, { recursive: true, force: true });
-  }
-  for (const date of dates) {
-    const target = dayDir(days, date);
-    fs.mkdirSync(target, { recursive: true });
-    const names = digestUsers(date).map((u) => `${u}.json`);
-    for (const name of fs.readdirSync(target)) {
-      if (!names.includes(name)) fs.rmSync(path.join(target, name), { force: true });
-    }
-    // writeJson renames into place: a browser never reads half a file.
-    for (const user of digestUsers(date)) writeJson(path.join(target, `${user}.json`), readDigest(date, user));
-  }
-}
-
-/** Whether a month file lists the days and digests the data repository has. A
- * digest archived late, or one that came with a rebase, makes it stale. */
-function matches(built: Month, dates: string[]): boolean {
-  const listed = new Map(built.days.map((d) => [d.date, Object.keys(d.digests).sort()]));
-  return isDeepStrictEqual(listed, new Map(dates.map((d) => [d, digestUsers(d).sort()])));
-}
-
-export function run(config: Config, rebuildAll = false): void {
-  const allDays = allDates();
-  const byMonth = new Map<string, string[]>();
-  for (const date of allDays) {
-    const month = date.slice(0, 7);
-    byMonth.set(month, [...(byMonth.get(month) ?? []), date]);
-  }
-  const months = [...byMonth.keys()].sort().reverse();
-  const rebuild = new Set(rebuildAll ? months : months.slice(0, 1));
-
-  const data = path.join(dirs.web, "data");
-  const summaries: SiteIndex["months"] = [];
-  let rebuilt = 0;
-  for (const month of months) {
-    const file = path.join(data, "months", `${month}.json`);
-    let built = rebuild.has(month) ? null : readJson<Month>(file);
-    if (!built || !matches(built, byMonth.get(month)!)) {
-      copyDays(month, byMonth.get(month)!);
-      built = buildMonth(config, month, byMonth.get(month)!);
-      writeJson(file, built, undefined);
-      rebuilt++;
-    }
-    summaries.push({ month, days: built.days.length, users: built.users });
-  }
-
-  let weather: Weather | null = null;
-  for (const date of [...allDays].reverse()) {
-    weather = readWeather(date);
-    if (weather) break;
-  }
-  let markets: Markets | null = null;
-  for (const date of [...allDays].reverse()) {
-    markets = readMarkets(date);
-    if (markets) break;
-  }
-  const index: SiteIndex = {
     version: 1,
-    generated_at: now(config).iso,
-    users: ordered(config, [...Object.keys(config.users), ...summaries.flatMap((s) => s.users)]),
-    months: summaries,
-    latest: { date: allDays.at(-1) ?? null, weather, markets },
-    markets: config.markets,
-    links: config.links,
-    clocks: config.clocks,
-    holidays: config.holidays,
-    dashboards: Object.fromEntries(Object.keys(config.users).map((u) => [u, dashboardFor(config, u)])),
+    channel: d.user,
+    id: d.date,
+    date: d.date,
+    generated_at: d.generated_at,
+    headline: highlights[0] && stories.get(highlights[0].story)!.title,
+    summary: text(d.summary),
+    stats: { stories: stories.size, articles_received: d.stats.pulled },
+    highlights,
+    sections: d.sections.flatMap((s) => {
+      const listed = known(s.items.map((i) => i.article));
+      // The contract needs a title, and the model may leave it empty.
+      return listed.length ? [{ title: line(s.title) ?? "-", summary: text(s.summary), stories: listed }] : [];
+    }),
+    stories: Object.fromEntries(stories),
   };
-  writeJson(path.join(data, "index.json"), index, undefined);
+}
 
-  // Last, so every digest it points at is already in place.
-  const latest: Latest = { generated_at: index.generated_at, digests: {} };
-  for (const date of [...allDays].reverse()) {
+/** A stored digest as an issue, or null when it cannot be read: one damaged
+ * file must not keep everyone's other digests from being published. */
+function readIssue(date: string, user: string): NewsIssue | null {
+  try {
+    return issueOf(readDigest(date, user)!);
+  } catch (e) {
+    log("index", `${user} ${date}: left out: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+// ---- files ---------------------------------------------------------------------
+
+/** Writes `<directory>/<stem>.<hash>.json` unless it is there, adds it to
+ * `used`, and returns its name. */
+function publish(directory: string, stem: string, value: unknown, used: Set<string>): string {
+  const json = JSON.stringify(value);
+  const name = `${stem}.${sha256(json).slice(0, 12)}.json`;
+  const file = path.join(directory, name);
+  // Compared, not only looked for: a host that lost power may have left half of it.
+  if (readText(file) !== json) writeAtomic(file, json);
+  if (fs.statSync(file).mtimeMs !== IN_USE) fs.utimesSync(file, IN_USE, IN_USE);
+  used.add(file);
+  return name;
+}
+
+/** Deletes what has not been in `used` for GRACE. */
+function sweep(directory: string, used: Set<string>): void {
+  if (!fs.existsSync(directory)) return;
+  const at = Date.now();
+  for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    const file = path.join(entry.parentPath, entry.name);
+    if (!entry.isFile() || used.has(file)) continue;
+    const since = fs.statSync(file).mtimeMs;
+    if (since === IN_USE) fs.utimesSync(file, at / 1000, at / 1000);
+    else if (at - since > GRACE) fs.rmSync(file, { force: true });
+  }
+}
+
+/** Publishes a person's issues, given newest first, and returns the name of
+ * their channel file. */
+function publishChannel(directory: string, user: string, all: NewsIssue[], used: Set<string>): string {
+  const months = new Map<string, NewsIssueEntry[]>();
+  for (const issue of all) {
+    const href = `issues/${publish(path.join(directory, "issues"), issue.id, issue, used)}`;
+    const { version: _v, channel: _c, highlights: _h, sections: _s, stories: _t, ...head } = issue;
+    const month = issue.date.slice(0, 7);
+    months.set(month, [...(months.get(month) ?? []), { ...head, href }]);
+  }
+  const archives = [...months].map(([month, issues]) => {
+    const archive: NewsArchive = { version: 1, channel: user, issues };
+    return {
+      from: issues.at(-1)!.date, to: issues[0]!.date, issues: issues.length,
+      href: publish(directory, `archive-${month}`, archive, used),
+    };
+  });
+  const latest = [...months.values()][0]?.[0];
+  const channel: NewsChannel = { version: 1, id: user, title: user, latest, archives };
+  return publish(directory, "channel", channel, used);
+}
+
+export function run(config: Config): void {
+  const data = path.join(dirs.web, "data");
+  const root = path.join(data, "channels");
+  const byUser = new Map<string, NewsIssue[]>();
+  let unread = 0;
+  for (const date of digestDates().reverse()) {
     for (const user of digestUsers(date)) {
-      if (latest.digests[user]) continue;
-      const d = readStoredDigest(date, user)!;
-      latest.digests[user] = { date, generated_at: d.generated_at, path: `days/${date.replaceAll("-", "/")}/${user}.json` };
+      const issue = readIssue(date, user);
+      if (!issue) unread++;
+      byUser.set(user, [...(byUser.get(user) ?? []), ...(issue ? [issue] : [])]);
     }
   }
-  latest.digests = Object.fromEntries(ordered(config, Object.keys(latest.digests)).map((u) => [u, latest.digests[u]!]));
-  writeJson(path.join(data, "latest.json"), latest);
-  log("index", `${months.length} months, rebuilt ${rebuilt}`);
+  const used = new Set<string>();
+  const channels = ordered(config, [...Object.keys(config.users), ...byUser.keys()]).map((user) => ({
+    id: user, title: user,
+    href: `channels/${user}/${publishChannel(path.join(root, user), user, byUser.get(user) ?? [], used)}`,
+  }));
+  // Last, so everything it leads to is in place; only then does anything age.
+  writeJson(path.join(data, "index.json"), { version: 1, generated_at: now(config).iso, channels } satisfies NewsIndex);
+  sweep(root, used);
+  log("index", `${channels.length} channels, ${[...byUser.values()].flat().length} issues`);
+  if (unread) throw new Failure(`${unread} digests could not be read and were left out; the rest is published`);
 }
