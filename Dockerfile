@@ -17,6 +17,8 @@ COPY web web
 RUN npm test --workspace tool && npm run build
 
 FROM node:24-alpine
+# Links the GHCR package to this repository.
+LABEL org.opencontainers.image.source=https://github.com/d0u9/ai-digest
 ARG TARGETARCH
 # codex from its GitHub release, pinned. The musl build is static.
 ARG CODEX_VERSION=0.154.0
