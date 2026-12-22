@@ -9,14 +9,14 @@
 
 import path from "node:path";
 import { ASSETS, Failure, readJson, readText } from "./common.ts";
+import type { Channel } from "./config.ts";
 import { defaultOf } from "./defaults.ts";
 import { fileName, listOf, optional, reference, required, share, whole } from "./fields.ts";
-import { jsonLines, named, preferences } from "./prompt.ts";
+import { type Ref, jsonLines, named, preferences } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
 import type { LeftOut, StepKind } from "./steps.ts";
 import type { Articles, Item } from "./work.ts";
 
-interface Ref { ref: number; title: string }
 /** What codex answers, as sift-schema.json constrains it. */
 export interface Sifted { events: { keep: Ref[]; same: Ref[] }[] }
 
@@ -43,7 +43,7 @@ export interface Settings {
   instructions: string[];
 }
 
-function promptFor(settings: Settings, channel: { sections: string[]; instructions: string[] }): string {
+function promptFor(settings: Settings, channel: Pick<Channel, "sections" | "instructions">): string {
   const parts = [readText(path.join(ASSETS, "sift.md")), `Keep about ${settings.keep} articles in all.`];
   if (channel.sections.length) {
     parts.push("The digest has the sections below. Keep candidates for every one of them, above all "
@@ -61,8 +61,8 @@ export function apply({ events }: Sifted, input: Articles): { items: Item[]; lef
   for (const event of events) {
     // A number and a title that disagree keep both: one too many does no harm.
     // The title comes first, being the one a repeat is recorded against.
-    const keep = event.keep.flatMap(({ ref, title }) => [...new Set([named(ref, title, articles), articles[ref]])].filter((a) => !!a)) as Spooled[];
-    const repeats = event.same.flatMap(({ ref, title }) => named(ref, title, articles) ?? []);
+    const keep = event.keep.flatMap((r) => [...new Set([named(r, articles), articles[r.ref]])].filter((a) => !!a)) as Spooled[];
+    const repeats = event.same.flatMap((r) => named(r, articles) ?? []);
     if (!keep.length) continue;
     const feeds = new Set([...keep, ...repeats].map((a) => a.feed)).size;
     for (const a of keep) kept.set(a.article, Math.max(feeds, kept.get(a.article) ?? 0));

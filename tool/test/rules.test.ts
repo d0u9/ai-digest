@@ -120,9 +120,7 @@ test("no two modules have the same function body or record shape", () => {
     };
     walk(file);
   }
-  assert.deepEqual([...seen.values()].filter((at) => at.size > 1).map((at) => [...at].sort().join(" = ")).sort(), [
-    "shared/types.ts = weather.ts", "sift.ts = write.ts", "sift.ts = write.ts",
-  ]);
+  assert.deepEqual([...seen.values()].filter((at) => at.size > 1).map((at) => [...at].sort().join(" = ")).sort(), []);
 });
 
 test("no absolute path is in code but the mounts' defaults", () => {

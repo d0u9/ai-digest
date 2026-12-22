@@ -299,8 +299,6 @@ contract.
 - Parts of the prompts are in code, in `prompt`, `sift` and `write`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- The types of a place, of a reference to an article and of what a prompt needs of
-  a channel are written more than once.
 - `config` names the settings of `archive` and of the log.
 - `graph` and `combine` in `work` switch on the kind of a value.
 - `config` writes a channel's default title and a step's default `from` into what it

@@ -12,8 +12,9 @@ import path from "node:path";
 import type { Article } from "../../shared/types.ts";
 import { ASSETS, Failure, readJson, readText } from "./common.ts";
 import type { Logger } from "./logger.ts";
+import type { Channel } from "./config.ts";
 import { fileName, listOf, optional, orNull, reference, required, whole } from "./fields.ts";
-import { jsonLines, named, preferences } from "./prompt.ts";
+import { type Ref, jsonLines, named, preferences } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
 import type { StepKind } from "./steps.ts";
 import type { Articles, Body, Draft } from "./work.ts";
@@ -21,8 +22,8 @@ import type { Articles, Body, Draft } from "./work.ts";
 /** What codex answers, as schema.json constrains it. */
 export interface Answer {
   summary: string;
-  groups: { title: string; summary: string; items: { ref: number; title: string; note: string }[] }[];
-  highlights: { ref: number; title: string; why: string }[];
+  groups: { title: string; summary: string; items: (Ref & { note: string })[] }[];
+  highlights: (Ref & { why: string })[];
 }
 
 // ---- the prompt (DESIGN 6.1) -----------------------------------------------
@@ -82,9 +83,9 @@ export function inOrder(groups: Answer["groups"], sections: string[]): Answer["g
 }
 
 /** The article an answer means, or null when its number and title disagree. */
-export function meant(ref: number, title: string, articles: Spooled[]): Spooled | null {
-  const found = named(ref, title, articles);
-  if (!found && !articles[ref]) throw new Failure(`codex referred to article ${JSON.stringify(ref)}, which does not exist`);
+export function meant(r: Ref, articles: Spooled[]): Spooled | null {
+  const found = named(r, articles);
+  if (!found && !articles[r.ref]) throw new Failure(`codex referred to article ${JSON.stringify(r.ref)}, which does not exist`);
   return found;
 }
 
@@ -94,8 +95,8 @@ export function meant(ref: number, title: string, articles: Spooled[]): Spooled 
 export function expand(answer: Answer, articles: Spooled[], sections: string[], log: Logger): Body {
   const selected: Record<string, Article> = {};
   const count = { moved: 0, dropped: 0 };
-  const id = (x: { ref: number; title: string }): string[] => {
-    const a = meant(x.ref, x.title, articles);
+  const id = (x: Ref): string[] => {
+    const a = meant(x, articles);
     if (!a) { count.dropped++; return []; }
     if (a !== articles[x.ref]) count.moved++;
     selected[a.article] = { title: a.title, url: a.url, feed: a.feed, site: a.site, published: a.published };
@@ -122,7 +123,7 @@ interface Settings {
   instructions: string[];
 }
 
-const promptFor = (settings: Settings, channel: { sections: string[]; instructions: string[] }) =>
+const promptFor = (settings: Settings, channel: Pick<Channel, "sections" | "instructions">) =>
   buildPrompt(channel.sections, [...channel.instructions, ...settings.instructions], settings.select);
 
 export const write: StepKind<Settings, Articles, Draft> = {

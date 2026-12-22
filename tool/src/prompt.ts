@@ -24,13 +24,17 @@ export function preferences(files: string[]): string[] {
   ];
 }
 
+/** How an answer refers to an article: its number, and the start of its title
+ * to check the number by. */
+export interface Ref { ref: number; title: string }
+
 export const jsonLines = (lines: object[]): string => lines.map((line) => JSON.stringify(line) + "\n").join("");
 
 /** The article an answer means. The model at times gives one article's number
  * to what it says of another; the start of the title it copied tells. When
  * the two disagree the title wins, if it is one article's only. When it is
  * no article's, it may be the numbered one's copied with a slip; otherwise null. */
-export function named(ref: number, title: string, articles: Spooled[]): Spooled | null {
+export function named({ ref, title }: Ref, articles: Spooled[]): Spooled | null {
   const copied = fold(title);
   const fits = (a: Spooled) => (copied ? fold(a.title).startsWith(copied) : a.title.trim() === title.trim());
   const numbered = articles[ref];

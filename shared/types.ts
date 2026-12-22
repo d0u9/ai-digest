@@ -97,6 +97,8 @@ export interface Correction {
  * metadata, which articles/ keeps, joined by article ID. */
 export type StoredDigest = Omit<Digest, "articles">;
 
+export interface Place { name: string; latitude: number; longitude: number }
+
 export interface DailyWeather {
   code: number;
   min: number;
@@ -109,14 +111,11 @@ export interface Weather {
   date: string;
   fetched_at: string;
   source: "open-meteo";
-  places: {
-    name: string;
-    latitude: number;
-    longitude: number;
+  places: (Place & {
     now: { temperature: number; code: number };
     today: DailyWeather;
     tomorrow: DailyWeather | null;
-  }[];
+  })[];
 }
 
 /** Which exchange rates and quotes the dashboard shows, from `markets`.
@@ -170,7 +169,7 @@ export interface SiteIndex {
   holidays: HolidayRegion[];
   /** Each configured person's dashboard, their own parts or the shared ones. */
   dashboards: Record<string, {
-    weather: { name: string; latitude: number; longitude: number }[];
+    weather: Place[];
     links: LinkGroup[]; clocks: Clock[]; holidays: HolidayRegion[]; markets: MarketsConfig;
   }>;
 }

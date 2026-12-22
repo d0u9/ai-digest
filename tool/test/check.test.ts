@@ -18,16 +18,16 @@ const NEWS = [
 ];
 
 test("the copied title confirms or corrects an article's number", () => {
-  assert.equal(meant(0, 'Bridge opens "early"', NEWS)!.article, "a", "punctuation and length do not count");
-  assert.equal(meant(0, "Ferry sinks", NEWS)!.article, "b", "the title wins over the number");
-  assert.equal(meant(3, "Same headline", NEWS)!.article, "d", "the number decides between equal titles");
-  assert.equal(meant(0, "Same headline", NEWS), null, "two articles fit");
-  assert.equal(meant(0, "Something else", NEWS), null);
-  assert.equal(meant(1, "Fery sinks near Springfeild", NEWS)!.article, "b", "a slip in copying");
-  assert.equal(meant(1, "Train stops in Springdale", NEWS), null, "another title");
-  assert.equal(meant(4, "!!!", NEWS)!.article, "e", "a title without letters");
-  assert.equal(meant(99, "Ferry sinks", NEWS)!.article, "b");
-  assert.throws(() => meant(99, "Something else", NEWS), Failure);
+  assert.equal(meant({ ref: 0, title: 'Bridge opens "early"' }, NEWS)!.article, "a", "punctuation and length do not count");
+  assert.equal(meant({ ref: 0, title: "Ferry sinks" }, NEWS)!.article, "b", "the title wins over the number");
+  assert.equal(meant({ ref: 3, title: "Same headline" }, NEWS)!.article, "d", "the number decides between equal titles");
+  assert.equal(meant({ ref: 0, title: "Same headline" }, NEWS), null, "two articles fit");
+  assert.equal(meant({ ref: 0, title: "Something else" }, NEWS), null);
+  assert.equal(meant({ ref: 1, title: "Fery sinks near Springfeild" }, NEWS)!.article, "b", "a slip in copying");
+  assert.equal(meant({ ref: 1, title: "Train stops in Springdale" }, NEWS), null, "another title");
+  assert.equal(meant({ ref: 4, title: "!!!" }, NEWS)!.article, "e", "a title without letters");
+  assert.equal(meant({ ref: 99, title: "Ferry sinks" }, NEWS)!.article, "b");
+  assert.throws(() => meant({ ref: 99, title: "Something else" }, NEWS), Failure);
 });
 
 test("a note that fits no article is left out, and so is a section left empty", () => {

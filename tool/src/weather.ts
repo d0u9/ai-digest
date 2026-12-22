@@ -1,14 +1,12 @@
 // The day's weather at some places (DESIGN 5.3), from Open-Meteo.
 
-import type { Weather } from "../../shared/types.ts";
+import type { Place, Weather } from "../../shared/types.ts";
 import type { Collector } from "./collect.ts";
 import { type Moment } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { listOf, number, object, required, text } from "./fields.ts";
 import { readWeather } from "./store.ts";
-
-export interface Place { name: string; latitude: number; longitude: number }
 
 interface Forecast {
   current: { temperature_2m: number; weather_code: number };
