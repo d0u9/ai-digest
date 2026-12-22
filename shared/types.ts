@@ -185,3 +185,63 @@ export interface HolidayRegion {
   country: string;
   region?: string;
 }
+
+// ---- the published news data (contract/README.md) ------------------------------
+//
+// What an optional field holds may be unknown; it is then left out of the file.
+
+export interface NewsArticle {
+  title?: string;
+  url?: string;
+  published_at?: string;
+  source?: { name: string; site?: string };
+}
+
+/** One thing that happened, and the articles that report it. */
+export interface NewsStory {
+  title?: string;
+  summary?: string;
+  articles: NewsArticle[];
+}
+
+/** What an issue says about itself, the same wherever it appears. */
+export interface NewsIssueHead {
+  id: string;
+  date: string;
+  generated_at: string;
+  headline?: string;
+  summary?: string;
+  stats: { stories: number; articles_received?: number };
+}
+
+export interface NewsIssueEntry extends NewsIssueHead {
+  href: string;
+}
+
+export interface NewsIssue extends NewsIssueHead {
+  version: 1;
+  channel: string;
+  highlights: { story: string; why?: string }[];
+  sections: { title: string; summary?: string; stories: string[] }[];
+  stories: Record<string, NewsStory>;
+}
+
+export interface NewsArchive {
+  version: 1;
+  channel: string;
+  issues: NewsIssueEntry[];
+}
+
+export interface NewsChannel {
+  version: 1;
+  id: string;
+  title: string;
+  latest?: NewsIssueEntry;
+  archives: { from: string; to: string; issues: number; href: string }[];
+}
+
+export interface NewsIndex {
+  version: 1;
+  generated_at: string;
+  channels: { id: string; title: string; href: string }[];
+}

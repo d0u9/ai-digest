@@ -7,20 +7,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import type { NewsArchive, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry } from "../../shared/types.ts";
 
 export const CONTRACT = path.resolve(import.meta.dirname, "../../contract");
 
-interface Head { id: string; date: string; generated_at: string; headline?: string; summary?: string; stats: { stories: number } }
-interface Entry extends Head { href: string }
-interface ArchiveRef { from: string; to: string; issues: number; href: string }
-interface Index { channels: { id: string; title: string; href: string }[] }
-interface Channel { id: string; title: string; latest?: Entry; archives: ArchiveRef[] }
-interface Archive { channel: string; issues: Entry[] }
-interface Issue extends Head {
-  version: number; channel: string;
-  highlights: { story: string }[]; sections: { stories: string[] }[]; stories: Record<string, unknown>;
-}
-interface Files { index: Index; channel: Channel; archive: Archive; issue: Issue }
+type ArchiveRef = NewsChannel["archives"][number];
+interface Files { index: NewsIndex; channel: NewsChannel; archive: NewsArchive; issue: NewsIssue }
 
 const ajv = new Ajv2020({ allErrors: true });
 ajv.addSchema(JSON.parse(fs.readFileSync(path.join(CONTRACT, "schema.json"), "utf8")) as object, "contract");
@@ -29,7 +21,7 @@ const duplicates = (ids: string[]) => ids.length !== new Set(ids).size;
 /** The names of the checks that failed. */
 const failed = (checks: Record<string, boolean>) => Object.keys(checks).filter((name) => !checks[name]);
 
-function issueProblems(issue: Issue, { href: _, ...listed }: Entry, channel: string): string[] {
+function issueProblems(issue: NewsIssue, { href: _, ...listed }: NewsIssueEntry, channel: string): string[] {
   const { version: __, channel: owner, highlights, sections, stories, ...head } = issue;
   const lists = [highlights.map((h) => h.story), ...sections.map((s) => s.stories)];
   const known = new Set(Object.keys(stories));
@@ -42,7 +34,7 @@ function issueProblems(issue: Issue, { href: _, ...listed }: Entry, channel: str
   });
 }
 
-function archiveProblems({ issues, channel: owner }: Archive, ref: ArchiveRef, channel: string): string[] {
+function archiveProblems({ issues, channel: owner }: NewsArchive, ref: ArchiveRef, channel: string): string[] {
   return failed({
     "belongs to another channel": owner === channel,
     "number of issues differs from the channel": issues.length === ref.issues,
@@ -55,7 +47,7 @@ function archiveProblems({ issues, channel: owner }: Archive, ref: ArchiveRef, c
 const located = <T extends { href: string }>(ref: T, file: string): T =>
   ({ ...ref, href: path.posix.join(path.posix.dirname(file), ref.href) });
 
-function channelProblems(channel: Channel, ref: Index["channels"][number], entries: Entry[]): string[] {
+function channelProblems(channel: NewsChannel, ref: NewsIndex["channels"][number], entries: NewsIssueEntry[]): string[] {
   const { archives } = channel;
   return failed({
     "id or title differs from the index": channel.id === ref.id && channel.title === ref.title,
@@ -84,7 +76,7 @@ export function contractProblems(root: string): string[] {
   for (const ref of index.channels) {
     const channel = read("channel", ref.href);
     if (!channel) continue;
-    const entries: Entry[] = [];
+    const entries: NewsIssueEntry[] = [];
     for (const a of channel.archives) {
       const file = located(a, ref.href).href;
       const archive = read("archive", file);

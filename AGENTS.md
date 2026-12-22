@@ -280,7 +280,6 @@ other rules yet; they are kept by review.
   its message and has neither levels nor fields.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- `tool/test/contract.ts` has its own types for the published news data.
 - The type of a place is written in `common` and in `shared/types.ts`.
 - `common` holds the configuration of every feature.
 - `common` serves several concerns: mounts, errors, files, time, text and article
