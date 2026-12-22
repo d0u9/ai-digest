@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ai-digest news data, version 1",
+  "description": "See README.md for the rules a schema cannot express.",
+  "oneOf": [
+    { "$ref": "#/$defs/index" },
+    { "$ref": "#/$defs/channel" },
+    { "$ref": "#/$defs/archive" },
+    { "$ref": "#/$defs/issue" }
+  ],
+  "$defs": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+    "line": { "description": "Plain text on one line.", "type": "string", "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$" },
+    "text": { "description": "Plain text; a newline separates paragraphs.", "type": "string", "pattern": "\\S" },
+    "date": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$" },
+    "time": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
+    },
+    "href": {
+      "description": "Relative to the file it appears in, and never upwards.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"
+    },
+    "index": {
+      "type": "object",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "generated_at": { "$ref": "#/$defs/time" },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "title": { "$ref": "#/$defs/line" },
+              "href": { "$ref": "#/$defs/href" }
+            },
+            "required": ["id", "title", "href"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["version", "generated_at", "channels"],
+      "additionalProperties": false
+    },
+    "channel": {
+      "type": "object",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "$ref": "#/$defs/line" },
+        "latest": { "$ref": "#/$defs/issueEntry" },
+        "archives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": { "$ref": "#/$defs/date" },
+              "to": { "$ref": "#/$defs/date" },
+              "issues": { "description": "How many issues it lists.", "type": "integer", "minimum": 1 },
+              "href": { "$ref": "#/$defs/href" }
+            },
+            "required": ["from", "to", "issues", "href"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["version", "id", "title", "archives"],
+      "additionalProperties": false
+    },
+    "archive": {
+      "type": "object",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "channel": { "$ref": "#/$defs/id" },
+        "issues": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/issueEntry" } }
+      },
+      "required": ["version", "channel", "issues"],
+      "additionalProperties": false
+    },
+    "issueHead": {
+      "description": "What an issue says about itself, the same wherever it appears.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "date": { "$ref": "#/$defs/date" },
+        "generated_at": { "$ref": "#/$defs/time" },
+        "headline": { "description": "The one line to show for the issue.", "$ref": "#/$defs/line" },
+        "summary": { "$ref": "#/$defs/text" },
+        "stats": {
+          "type": "object",
+          "properties": {
+            "stories": { "description": "Stories in the issue.", "type": "integer", "minimum": 0 },
+            "articles_received": {
+              "description": "Articles that had arrived for it, those not read included.",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": ["stories"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "date", "generated_at", "stats"]
+    },
+    "issueEntry": {
+      "type": "object",
+      "$ref": "#/$defs/issueHead",
+      "properties": { "href": { "$ref": "#/$defs/href" } },
+      "required": ["href"],
+      "unevaluatedProperties": false
+    },
+    "issue": {
+      "type": "object",
+      "$ref": "#/$defs/issueHead",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "channel": { "$ref": "#/$defs/id" },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "story": { "$ref": "#/$defs/id" },
+              "why": { "$ref": "#/$defs/text" }
+            },
+            "required": ["story"],
+            "additionalProperties": false
+          }
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "$ref": "#/$defs/line" },
+              "summary": { "$ref": "#/$defs/text" },
+              "stories": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } }
+            },
+            "required": ["title", "stories"],
+            "additionalProperties": false
+          }
+        },
+        "stories": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": { "$ref": "#/$defs/story" }
+        }
+      },
+      "required": ["version", "channel", "highlights", "sections", "stories"],
+      "unevaluatedProperties": false
+    },
+    "story": {
+      "description": "One thing that happened, and the articles that report it.",
+      "type": "object",
+      "properties": {
+        "title": { "$ref": "#/$defs/line" },
+        "summary": { "$ref": "#/$defs/text" },
+        "articles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/article" } }
+      },
+      "required": ["articles"],
+      "additionalProperties": false
+    },
+    "article": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "title": { "$ref": "#/$defs/line" },
+        "url": { "type": "string", "pattern": "^https?://[^\\s/?#@\\\\]+([/?#]\\S*)?$" },
+        "published_at": { "$ref": "#/$defs/time" },
+        "source": {
+          "type": "object",
+          "properties": {
+            "name": { "$ref": "#/$defs/line" },
+            "site": { "description": "Host name of the source.", "type": "string", "pattern": "^[^\\s/@]+$" }
+          },
+          "required": ["name"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

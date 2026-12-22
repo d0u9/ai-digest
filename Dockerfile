@@ -10,6 +10,7 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY tool/package.json tool/
 COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
+COPY contract contract
 COPY shared shared
 COPY tool tool
 COPY web web
