@@ -21,7 +21,7 @@ import { type Channel, type Config, channelOrFail, now, sourceKey, stepsOf } fro
 import { type Outcome, runGraph } from "./graph.ts";
 import type { Logger } from "./logger.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
-import { kindOfStep } from "./steps.ts";
+import { promptsOf } from "./steps.ts";
 import { bodyOf } from "./work.ts";
 
 /** What became of each pulled article, without its text, as the data
@@ -60,7 +60,7 @@ export async function run(log: Logger, config: Config, id: string): Promise<void
   const channel = channelOrFail(config, id);
   const moment = now(config);
   const steps = stepsOf(config, channel);
-  for (const step of steps) kindOfStep(step).prepare?.(step, { config, channel });
+  const prompts = promptsOf(steps, channel);
   const span = readJson<SpooledWindow>(spool(`${id}.window.json`));
   if (!span) throw new Failure(`no pull for ${id} in ${dirs.spool}; run pull first`);
   // pull was another call: the configuration may have changed since.
@@ -74,7 +74,7 @@ export async function run(log: Logger, config: Config, id: string): Promise<void
     steps,
     { kind: "articles", items: pulled.filter((a) => a.status === "sent").map((article) => ({ article, feeds: 1 })), reported: [] },
     {
-      config, channel, date: moment.date, log,
+      config, channel, date: moment.date, prompts, log,
       ask: (step) => (model, prompt, input, schema) => {
         writeAtomic(spool(`prompts/${sha256(prompt)}.md`), prompt);
         return runCodex(prompt, input, schema, model, spool(`${id}.${step.id}.codex-failure.txt`));

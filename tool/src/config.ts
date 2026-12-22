@@ -15,7 +15,7 @@ import {
 } from "./fields.ts";
 import { SOURCES, type Source, sourceFields } from "./sources.ts";
 import { type LogSettings, logSettings } from "./stderr-log.ts";
-import { PULLED, STEPS, type Step, kindOfStep } from "./steps.ts";
+import { PULLED, STEPS, type Step, kindOfStep, promptsOf } from "./steps.ts";
 
 /** A series of digests: what it reads, how it is made, what its reader wants. */
 export interface Channel {
@@ -186,8 +186,6 @@ export function now(config: Config): Moment {
  * the configuration with every default filled in. */
 export function checkedConfig(): Config {
   const config = loadConfig();
-  for (const channel of config.channels) {
-    for (const step of stepsOf(config, channel)) kindOfStep(step).prepare?.(step as never, { config, channel });
-  }
+  for (const channel of config.channels) promptsOf(stepsOf(config, channel), channel);
   return config;
 }

@@ -27,7 +27,7 @@ function settingsOf(config: Config, { enabled: _enabled, ...step }: Step & { mod
 /** `context.ask` is told which step asks. `written` hears of the digest as soon
  * as there is one, before anything revises it. */
 export async function runGraph(
-  steps: Step[], start: Articles, context: Omit<Context, "ask"> & { ask: (step: Step) => Ask }, written: (draft: Draft, so_far: Outcome) => void,
+  steps: Step[], start: Articles, context: Omit<Context, "ask" | "prompt"> & { prompts: Map<string, string>; ask: (step: Step) => Ask }, written: (draft: Draft, so_far: Outcome) => void,
 ): Promise<Outcome> {
   const inTurn = limiter(context.config.parallel);
   const order = new Map(start.items.map((item, n) => [item.article.article, n]));
@@ -62,7 +62,7 @@ export async function runGraph(
       });
     };
     try {
-      const result = await kind.run(step, input, { ...context, ask, log });
+      const result = await kind.run(step, input, { ...context, prompt: context.prompts.get(step.id) ?? "", ask, log });
       value = result.value;
       lost.set(step.id, result.left_out ?? []);
     } catch (e) {

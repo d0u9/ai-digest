@@ -19,7 +19,7 @@ exists" in `tool/test/rules.test.ts` checks the middle column.
 | Run steps, or limit how many questions are open | `runGraph` and `limiter` in `tool/src/graph.ts` | A loop over steps in a command |
 | Make one value of several | `combine` in `tool/src/work.ts` | A merge in a step |
 | Read or change a digest's texts | `mapTexts` and `bodyOf` in `tool/src/work.ts` | A walk over sections and items |
-| Put the reader's preferences in a prompt | `preferences` in `tool/src/prompt.ts` | Reading `prompts/` in a step |
+| Make a prompt | `promptOf` and `phrase` in `tool/src/prompt.ts`; texts in `tool/assets/` | Text joined in a step |
 | Tell which article an answer means | `named` in `tool/src/prompt.ts` | `articles[ref]` alone |
 | Compare what a model wrote with the original | `fold` and `mostlyIn` in `tool/src/common.ts` | An exact comparison or another normaliser |
 | Run git in the data repository | `git` in `tool/src/archive.ts` | Another `spawnSync("git")` |

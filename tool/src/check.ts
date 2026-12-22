@@ -8,12 +8,12 @@
 
 import path from "node:path";
 import type { Correction } from "../../shared/types.ts";
-import { ASSETS, Failure, fold, mostlyIn, readJson, readText } from "./common.ts";
+import { ASSETS, Failure, fold, mostlyIn, readJson } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { oneOf, optional, reference, required, share, whole } from "./fields.ts";
 import type { Spooled } from "./pull.ts";
-import { jsonLines } from "./prompt.ts";
+import { jsonLines, promptOf } from "./prompt.ts";
 import type { StepKind } from "./steps.ts";
 import { type Body, type Draft, bodyOf, mapTexts } from "./work.ts";
 import type { Reported } from "./store.ts";
@@ -109,7 +109,7 @@ export function applyEdit(text: string, sources: string[], edit: Edit, limits: L
 
 /** Checks statements in one question; returns what it corrected. */
 export async function checkStatements(
-  statements: Statement[], articles: Spooled[], reported: Reported[], limits: Limits, ask: Ask, log: Logger,
+  statements: Statement[], articles: Spooled[], reported: Reported[], limits: Limits, prompt: string, ask: Ask, log: Logger,
 ): Promise<Correction[]> {
   const wanted = new Set(statements.flatMap((s) => s.articles));
   const used = articles.filter((a) => wanted.has(a.article));
@@ -123,7 +123,7 @@ export async function checkStatements(
       i, about: s.articles.map((id) => number.get(id)), statement: s.text, quotes_not_found: strayQuotes(s.text, sourcesOf(s)),
     })),
   ]);
-  const edits = editsOf(await ask(readText(path.join(ASSETS, "check.md")), input, readJson(path.join(ASSETS, "check-schema.json"))));
+  const edits = editsOf(await ask(prompt, input, readJson(path.join(ASSETS, "check-schema.json"))));
 
   let refused = edits.filter((e) => !statements[e.i]).length;
   const corrections = statements.flatMap((s, i): Correction[] => {
@@ -165,10 +165,11 @@ export const check: StepKind<{ model: string; target: Target } & Limits, Draft, 
     min_quote: optional(whole(1), defaultOf("check", "min_quote")),
     most_cut: optional(share, defaultOf("check", "most_cut")),
   },
-  async run({ model, target, ...limits }, draft, { config, ask, log }) {
+  prompt: () => promptOf("check.md", [], []),
+  async run({ model, target, ...limits }, draft, { config, prompt, ask, log }) {
     const { items, reported } = draft.source;
-    const found = await checkStatements(statementsOf(bodyOf(draft), target), items.map((i) => i.article), reported, limits,
-      (prompt, input, schema) => ask(config.models[model]!, prompt, input, schema), log);
+    const found = await checkStatements(statementsOf(bodyOf(draft), target), items.map((i) => i.article), reported, limits, prompt,
+      (text, input, schema) => ask(config.models[model]!, text, input, schema), log);
     return { value: { ...draft, corrections: [...draft.corrections, ...found] } };
   },
 };

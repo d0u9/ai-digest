@@ -82,7 +82,7 @@ test("the check sees the articles concerned, earlier reports and the quotations 
   let input = "";
   const corrections = await checkStatements(
     [{ text: "The bridge is “safe”, opens “early” in May.", at: "a", articles: ["a"] }, { at: "b", text: "A ferry sank.", articles: ["b"] }], NEWS,
-    [{ article: "z", date: "2026-01-01", title: "Bridge delayed", note: "It opens in June." }], LIMITS,
+    [{ article: "z", date: "2026-01-01", title: "Bridge delayed", note: "It opens in June." }], LIMITS, "",
     async (_prompt, given) => {
       input = given;
       const near = "Bridge opens “early”";
@@ -98,7 +98,7 @@ test("the check sees the articles concerned, earlier reports and the quotations 
 
 test("a wrong day is corrected from the publication time", async () => {
   const [found] = await checkStatements([{ at: "a", text: "It opened on 3 January.", articles: ["a"] }], NEWS, [],
-    LIMITS, async () => ({ edits: [replaced("3 January", "2026-01-02", "2 January")] }), log);
+    LIMITS, "", async () => ({ edits: [replaced("3 January", "2026-01-02", "2 January")] }), log);
   assert.equal(found!.after, "It opened on 2 January.");
 });
 

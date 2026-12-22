@@ -1,0 +1,8 @@
+{
+  "sections": "The groups are fixed. Every `title` must be one of the names below, each used at most once, and this overrides anything above or below about the number, names or order of groups:\n\n{sections}\n\nPut each article you include in the group that fits it best; one that fits none goes in the last group. Leave out groups with no articles.",
+  "select": "Select about {count} articles in all; fewer when fewer are worth it.",
+  "keep": "Keep about {count} articles in all.",
+  "keep-sections": "The digest has the sections below. Keep candidates for every one of them, above all for those that few articles fit:\n\n{sections}",
+  "preferences": "## Preferences\n\n{text}",
+  "own-preferences": "## This reader's own preferences\n\nWhere these disagree with the preferences above, these win.\n\n{text}"
+}

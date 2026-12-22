@@ -266,6 +266,7 @@ change to the configuration, build arguments or run-time needs updates the READM
 - "a log message is constant, with its values in fields"
 - "no two modules have the same function body or record shape"
 - "no absolute path is in code but the mounts' defaults"
+- "no text of a prompt is in code"
 - "modules import only downwards"
 - "only listed files have text in another script than Latin"
 - "every owner in OWNERSHIP.md exists"
@@ -296,7 +297,6 @@ contract.
 - `main` names every command and its options.
 - In code: service URLs, the mounts' default paths, the lists of HTML tags in
   `freshrss`, and the author of commits in `archive`.
-- Parts of the prompts are in code, in `prompt`, `sift` and `write`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
 - `config` names the settings of `archive` and of the log.

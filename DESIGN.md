@@ -90,6 +90,7 @@ ai-digest/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
       defaults.json    every default, limit and time-out
+      phrases.json     the short parts of prompts that depend on settings
       sift.md, sift-schema.json    the same for sift (5.6)
       check.md, check-schema.json  the same for the check (5.7)
       known_hosts      GitHub's published SSH host key, for archive's push

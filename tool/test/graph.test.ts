@@ -60,7 +60,7 @@ test("a step's seconds leave out the wait for its turn", async () => {
   const steps = [step("write", "write", "pulled", { select: null }), step("one", "check", "write", { target: "notes", min_quote: 5, most_cut: 0.5 }), step("two", "check", "write", { target: "summaries", min_quote: 5, most_cut: 0.5 })];
   const answer = { summary: "s", highlights: [], groups: [{ title: "G", summary: "g", items: [{ ref: 0, title: "Title of a", note: "n" }] }] };
   const { runs } = await runGraph(steps, list("a"), {
-    config: { parallel: 1, models } as unknown as Config, channel: { id: "alice", sections: [], instructions: [] } as unknown as Channel, date: "2026-01-02", log: stderrLogger({ level: "error", format: "text" }),
+    config: { parallel: 1, models } as unknown as Config, channel: { id: "alice", sections: [], instructions: [] } as unknown as Channel, date: "2026-01-02", prompts: new Map(), log: stderrLogger({ level: "error", format: "text" }),
     ask: ({ use }) => async <T>() => {
       if (use === "write") return answer as T;
       await new Promise((r) => setTimeout(r, 1000));

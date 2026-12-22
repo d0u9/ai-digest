@@ -2,7 +2,7 @@
 // refers to an article.
 
 import path from "node:path";
-import { Failure, dirs, fold, mostlyIn, readText } from "./common.ts";
+import { ASSETS, Failure, dirs, fold, mostlyIn, readJson, readText } from "./common.ts";
 import type { Spooled } from "./pull.ts";
 
 /** A file in prompts/. Every one named must be there: a digest made without
@@ -14,15 +14,27 @@ function instruction(name: string): string {
   return text;
 }
 
-/** The files as the last parts of a prompt; a later one wins. */
-export function preferences(files: string[]): string[] {
-  const [first, ...more] = files.map(instruction);
-  return [
-    ...(first === undefined ? [] : ["## Preferences\n\n" + first]),
-    ...more.map((own) => "## This reader's own preferences\n\n"
-      + "Where these disagree with the preferences above, these win.\n\n" + own),
-  ];
+/** One of the short texts in assets/phrases.json, with its {places} filled in. */
+export function phrase(name: string, values: Record<string, string | number>): string {
+  const text = readJson<Record<string, string>>(path.join(ASSETS, "phrases.json"))?.[name];
+  if (text === undefined) throw new Failure(`${ASSETS}/phrases.json has no ${name}`);
+  return text.replace(/\{(\w+)\}/g, (_, place: string) => String(values[place]));
 }
+
+/** A prompt: a file of rules from assets/, more rules, then the files of the
+ * reader's preferences, of which a later one wins. */
+export function promptOf(rules: string, more: string[], instructions: string[]): string {
+  const [first, ...own] = instructions.map(instruction);
+  return [
+    readText(path.join(ASSETS, rules)),
+    ...more,
+    ...(first === undefined ? [] : [phrase("preferences", { text: first })]),
+    ...own.map((text) => phrase("own-preferences", { text })),
+  ].join("\n\n") + "\n";
+}
+
+/** Names as the lines of a list. */
+export const listed = (names: string[]): string => names.map((name) => `- ${name}`).join("\n");
 
 /** How an answer refers to an article: its number, and the start of its title
  * to check the number by. */

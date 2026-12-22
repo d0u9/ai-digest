@@ -20,6 +20,8 @@ export interface Context {
   channel: Channel;
   /** The date the digest is for. */
   date: string;
+  /** What the kind's `prompt` returned. */
+  prompt: string;
   ask: Ask;
   /** Says which channel and step. */
   log: Logger;
@@ -36,8 +38,9 @@ export interface StepKind<T extends object, I extends Value, O extends Value> ex
   /** What a failure means: true, that the step passes on what it got; false,
    * that there is no digest. */
   optional: boolean;
-  /** Throws a Failure for what would only fail later, such as a missing file. */
-  prepare?(settings: T, context: Pick<Context, "config" | "channel">): void;
+  /** What it asks a model, made before any step runs: a missing file then
+   * stops the run before anything is asked. */
+  prompt?(settings: T, context: Pick<Context, "channel">): string;
   run(settings: T, input: I, context: Context): Promise<Result<O>>;
 }
 
@@ -49,6 +52,10 @@ export interface Step {
   from: string[];
   enabled: boolean;
 }
+
+/** The prompt of each step that has one, by the step's id. */
+export const promptsOf = (steps: Step[], channel: Channel): Map<string, string> =>
+  new Map(steps.flatMap((s) => { const text = kindOfStep(s).prompt?.(s, { channel }); return text === undefined ? [] : [[s.id, text]]; }));
 
 /** Where the articles pull left enter the graph. */
 export const PULLED = "pulled";

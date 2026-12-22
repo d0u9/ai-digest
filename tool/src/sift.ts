@@ -8,11 +8,10 @@
 // goes on to write.
 
 import path from "node:path";
-import { ASSETS, Failure, readJson, readText } from "./common.ts";
-import type { Channel } from "./config.ts";
+import { ASSETS, Failure, readJson } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
 import { fileName, listOf, optional, reference, required, share, whole } from "./fields.ts";
-import { type Ref, jsonLines, named, preferences } from "./prompt.ts";
+import { type Ref, jsonLines, listed, named, phrase, promptOf } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
 import type { LeftOut, StepKind } from "./steps.ts";
 import type { Articles, Item } from "./work.ts";
@@ -41,15 +40,6 @@ export interface Settings {
   /** An answer that keeps less than this share of `keep` is a failure. */
   least_kept: number;
   instructions: string[];
-}
-
-function promptFor(settings: Settings, channel: Pick<Channel, "sections" | "instructions">): string {
-  const parts = [readText(path.join(ASSETS, "sift.md")), `Keep about ${settings.keep} articles in all.`];
-  if (channel.sections.length) {
-    parts.push("The digest has the sections below. Keep candidates for every one of them, above all "
-      + `for those that few articles fit:\n\n${channel.sections.map((s) => `- ${s}`).join("\n")}`);
-  }
-  return [...parts, ...preferences([...channel.instructions, ...settings.instructions])].join("\n\n") + "\n";
 }
 
 /** The articles an answer keeps, with how many feeds report the event of each,
@@ -92,13 +82,16 @@ export const sift: StepKind<Settings, Articles, Articles> = {
     least_kept: optional(share, defaultOf("sift", "least_kept")),
     instructions: optional(listOf(fileName), []),
   },
-  prepare: (settings, { channel }) => { promptFor(settings, channel); },
-  async run(settings, input, { config, channel, ask, log }) {
+  prompt: ({ keep, instructions }, { channel }) => promptOf("sift.md", [
+    phrase("keep", { count: keep }),
+    ...(channel.sections.length ? [phrase("keep-sections", { sections: listed(channel.sections) })] : []),
+  ], [...channel.instructions, ...instructions]),
+  async run(settings, input, { config, prompt, ask, log }) {
     if (input.items.length <= settings.keep) return { value: input };
     const lines = jsonLines(input.items.map(({ article: a }, n) => ({
       n, feed: a.feed, title: a.title, length: a.text.length, text: a.text.slice(0, settings.text_chars),
     })));
-    const answer = siftedOf(await ask(config.models[settings.model]!, promptFor(settings, channel), lines, readJson(path.join(ASSETS, "sift-schema.json"))));
+    const answer = siftedOf(await ask(config.models[settings.model]!, prompt, lines, readJson(path.join(ASSETS, "sift-schema.json"))));
     const { items, left_out } = apply(answer, input);
     if (items.length < settings.keep * settings.least_kept) throw new Failure(`codex kept only ${items.length} of ${input.items.length} articles, not about ${settings.keep}`);
     log.info("articles sifted", { articles: input.items.length, kept: items.length, repeats: left_out.filter((l) => l.same_as).length });

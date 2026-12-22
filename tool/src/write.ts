@@ -10,11 +10,10 @@
 
 import path from "node:path";
 import type { Article } from "../../shared/types.ts";
-import { ASSETS, Failure, readJson, readText } from "./common.ts";
+import { ASSETS, Failure, readJson } from "./common.ts";
 import type { Logger } from "./logger.ts";
-import type { Channel } from "./config.ts";
 import { fileName, listOf, optional, orNull, reference, required, whole } from "./fields.ts";
-import { type Ref, jsonLines, named, preferences } from "./prompt.ts";
+import { type Ref, jsonLines, listed, named, phrase, promptOf } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
 import type { StepKind } from "./steps.ts";
 import type { Articles, Body, Draft } from "./work.ts";
@@ -24,28 +23,6 @@ export interface Answer {
   summary: string;
   groups: { title: string; summary: string; items: (Ref & { note: string })[] }[];
   highlights: (Ref & { why: string })[];
-}
-
-// ---- the prompt (DESIGN 6.1) -----------------------------------------------
-
-/** The fixed sections, as a rule. Generated from the configuration, so it
- * belongs with the output rules rather than with the preferences. */
-function sectionsRule(sections: string[]): string {
-  return [
-    "The groups are fixed. Every `title` must be one of the names below, each used "
-      + "at most once, and this overrides anything above or below about the number, "
-      + "names or order of groups:",
-    sections.map((s) => `- ${s}`).join("\n"),
-    "Put each article you include in the group that fits it best; one that fits none "
-      + "goes in the last group. Leave out groups with no articles.",
-  ].join("\n\n");
-}
-
-export function buildPrompt(sections: string[], instructions: string[], select: number | null): string {
-  const parts = [readText(path.join(ASSETS, "rules.md"))];
-  if (sections.length) parts.push(sectionsRule(sections));
-  if (select !== null) parts.push(`Select about ${select} articles in all; fewer when fewer are worth it.`);
-  return [...parts, ...preferences(instructions)].join("\n\n") + "\n";
 }
 
 function schemaFor(sections: string[]): unknown {
@@ -123,9 +100,6 @@ interface Settings {
   instructions: string[];
 }
 
-const promptFor = (settings: Settings, channel: Pick<Channel, "sections" | "instructions">) =>
-  buildPrompt(channel.sections, [...channel.instructions, ...settings.instructions], settings.select);
-
 export const write: StepKind<Settings, Articles, Draft> = {
   use: "write",
   takes: "articles",
@@ -136,9 +110,14 @@ export const write: StepKind<Settings, Articles, Draft> = {
     select: optional(orNull(whole(1)), null),
     instructions: optional(listOf(fileName), []),
   },
-  prepare: (settings, { channel }) => { promptFor(settings, channel); },
-  async run(settings, source, { config, channel, ask, log }) {
-    const answer = await ask<Answer>(config.models[settings.model]!, promptFor(settings, channel), modelInput(source), schemaFor(channel.sections));
+  // The sections come from the configuration, so they are a rule and stand
+  // before the preferences.
+  prompt: ({ select, instructions }, { channel }) => promptOf("rules.md", [
+    ...(channel.sections.length ? [phrase("sections", { sections: listed(channel.sections) })] : []),
+    ...(select === null ? [] : [phrase("select", { count: select })]),
+  ], [...channel.instructions, ...instructions]),
+  async run(settings, source, { config, channel, prompt, ask, log }) {
+    const answer = await ask<Answer>(config.models[settings.model]!, prompt, modelInput(source), schemaFor(channel.sections));
     const written = expand(answer, source.items.map((i) => i.article), channel.sections, log);
     if (!written.sections.length) {
       throw new Failure(`${channel.id}: codex selected none of ${source.items.length} articles; not writing a digest`);

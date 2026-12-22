@@ -132,6 +132,16 @@ test("no absolute path is in code but the mounts' defaults", () => {
   ]);
 });
 
+test("no text of a prompt is in code", () => {
+  const asks = ["check.ts", "prompt.ts", "sift.ts", "write.ts"];
+  assert.deepEqual(found((node, file) => {
+    if (!asks.includes(file.fileName) || !(ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) || ts.isImportDeclaration(node.parent)) return undefined;
+    // What a person reads in an error or a log is not a prompt.
+    for (let up = node.parent; up; up = up.parent) if (ts.isNewExpression(up) || /^log\./.test(callee(up) ?? "")) return undefined;
+    return /[a-z]+ [a-z]+ [a-z]+/i.test(node.getText()) ? node.getText().slice(0, 60) : undefined;
+  }), []);
+});
+
 /** What each module imports, as `module: imported`; types only if asked for. */
 const imports = (types: boolean) => found((node) => (ts.isImportDeclaration(node) && (types || !node.importClause?.isTypeOnly)
   ? (node.moduleSpecifier as ts.StringLiteral).text : undefined));
