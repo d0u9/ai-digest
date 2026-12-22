@@ -1,7 +1,8 @@
 # Ownership table
 
 What to do, the owner to use, and what not to write instead. Add a row before
-a second caller needs something that has none. No test checks this table yet.
+a second caller needs something that has none. "every owner in OWNERSHIP.md
+exists" in `tool/test/rules.test.ts` checks the middle column.
 
 | To do | Use | Not |
 |---|---|---|

@@ -264,6 +264,11 @@ change to the configuration, build arguments or run-time needs updates the READM
 - "numbers and defaults are in assets/defaults.json, not in code"
 - "only the logging adapter and the command line write to the terminal"
 - "a log message is constant, with its values in fields"
+- "no two modules have the same function body or record shape"
+- "no absolute path is in code but the mounts' defaults"
+- "modules import only downwards"
+- "only listed files have text in another script than Latin"
+- "every owner in OWNERSHIP.md exists"
 - "no version changes unnoticed"
 
 `tool/test/contract.test.ts` and `tool/test/tool.test.ts` guard the news data
@@ -276,7 +281,8 @@ contract.
 - **One source of truth, one owner per fact, one property per flag, authored
   data stays authored, validation does not re-derive, patterns, errors handled
   once, no secrets in logs, old forms no longer read.** A test sees text, not what
-  it means; a changed version is caught.
+  it means; copies of a whole function or type, and a changed version, are
+  caught.
 - **Privacy.** A list of what must not appear would itself publish it. Compare
   what is to be pushed with the real data on the machine that has it.
 - **Images and architectures.** They show in a build, which CI makes.

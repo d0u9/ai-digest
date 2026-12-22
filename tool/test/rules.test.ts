@@ -105,6 +105,70 @@ test("a log message is constant, with its values in fields", () => {
   assert.deepEqual(adapter, ["config.ts: stderr-log", "main.ts: stderr-log"], "config reads its settings, main makes it");
 });
 
+test("no two modules have the same function body or record shape", () => {
+  const seen = new Map<string, Set<string>>();
+  const note = (key: string, where: string) => { seen.set(key, (seen.get(key) ?? new Set()).add(where)); };
+  const files = [...sources, ...["types.ts", "yahoo.ts"].map((name) =>
+    [`shared/${name}`, ts.createSourceFile(name, read(`shared/${name}`), ts.ScriptTarget.Latest, true)] as const)];
+  const printer = ts.createPrinter({ removeComments: true });
+  for (const [name, file] of files) {
+    const plain = (node: ts.Node) => printer.printNode(ts.EmitHint.Unspecified, node, file).replace(/\s+/g, " ");
+    const walk = (node: ts.Node) => {
+      if ((ts.isInterfaceDeclaration(node) || ts.isTypeLiteralNode(node)) && node.members.length > 1) note(node.members.map(plain).sort().join(" "), name);
+      if (ts.isFunctionLike(node) && "body" in node && node.body && plain(node.body).length > 60) note(plain(node.body), name);
+      ts.forEachChild(node, walk);
+    };
+    walk(file);
+  }
+  assert.deepEqual([...seen.values()].filter((at) => at.size > 1).map((at) => [...at].sort().join(" = ")).sort(), [
+    "shared/types.ts = weather.ts", "sift.ts = write.ts", "sift.ts = write.ts",
+  ]);
+});
+
+test("no absolute path is in code but the mounts' defaults", () => {
+  assert.deepEqual(found((node) => (ts.isStringLiteralLike(node) && /^\/[a-z][\w./-]*$/.test(node.text) ? node.text : undefined)), [
+    // The mounts, each of which an environment variable moves.
+    "common.ts: /app/web", "common.ts: /config", "common.ts: /data", "common.ts: /secrets", "common.ts: /spool", "common.ts: /web",
+    // Paths of a service's address, not of a file.
+    "freshrss.ts: /accounts/ClientLogin", "freshrss.ts: /api/greader.php",
+  ]);
+});
+
+/** What each module imports, as `module: imported`; types only if asked for. */
+const imports = (types: boolean) => found((node) => (ts.isImportDeclaration(node) && (types || !node.importClause?.isTypeOnly)
+  ? (node.moduleSpecifier as ts.StringLiteral).text : undefined));
+
+test("modules import only downwards", () => {
+  const above = /: \.\/(config|sources|steps|collect|graph|main|pull|digest|archive|indexer|notify|publish-web)\.ts$/;
+  const kinds = /^(freshrss|reported|sift|write|check|weather|markets): /;
+  const base = /^(common|defaults|logger|fields|stderr-log|store|codex|work|prompt): /;
+  assert.deepEqual(imports(false).map((i) => i.replace(".ts: ", ": ")).filter((i) => (kinds.test(i) || base.test(i)) && above.test(i)), []);
+  assert.deepEqual(imports(true).filter((i) => /web\//.test(i)), []);
+  for (const name of ["types.ts", "yahoo.ts"]) assert.doesNotMatch(read(`shared/${name}`), /from "\.\.\/(tool|web)/);
+  for (const name of fs.readdirSync(path.join(repo, "web/src"))) assert.doesNotMatch(read(`web/src/${name}`), /from "[./]*tool\//, name);
+});
+
+test("only listed files have text in another script than Latin", () => {
+  const files = ["AGENTS.md", "DESIGN.md", "Dockerfile", "OWNERSHIP.md", "README.md", ...["contract", "shared", "tool", "web"].flatMap((dir) =>
+    fs.readdirSync(path.join(repo, dir), { recursive: true, encoding: "utf8" }).map((name) => path.posix.join(dir, name)))];
+  const other = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}]/u;
+  assert.deepEqual(files.filter((name) => !/node_modules|\/dist\/|fixtures\/data|^tool\/test\//.test(name) && /\.(ts|tsx|md|json|css|html|js)$|file$/.test(name)
+    && fs.statSync(path.join(repo, name)).isFile() && other.test(read(name))).sort(), [
+    "DESIGN.md", "web/index.html", "web/src/data.ts", "web/src/home.tsx", "web/src/main.tsx", "web/src/markets.tsx", "web/src/pages.tsx", "web/src/style.css",
+    "web/src/timeline.tsx", "web/src/today.tsx", "web/src/ui.tsx", "web/src/weather.tsx",
+  ]);
+});
+
+test("every owner in OWNERSHIP.md exists", () => {
+  const rows = read("OWNERSHIP.md").split("\n").filter((row) => /^\| (?!To do)[A-Z]/.test(row)).map((row) => row.split("|")[2]!);
+  assert.ok(rows.length > 10);
+  const code = [...fs.readdirSync(src).map((name) => `tool/src/${name}`), "tool/test/contract.ts"].map(read).join("\n");
+  for (const owner of rows) {
+    for (const [, file] of owner.matchAll(/`((?:tool|shared|contract)\/[\w./-]*)`/g)) assert.ok(fs.existsSync(path.join(repo, file!)), file);
+    for (const [, name] of owner.matchAll(/`([A-Za-z]+)`/g)) assert.match(code, new RegExp(`(function\\*?|const|interface|type|class) ${name}\\b`), name);
+  }
+});
+
 test("no version changes unnoticed", () => {
   // Raising any of these needs the user's approval for that version
   // (AGENTS.md, "Versions and compatibility"). Only then change it here.
