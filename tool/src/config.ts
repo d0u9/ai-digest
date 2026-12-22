@@ -6,15 +6,15 @@
 // is whose follows from the kinds, not from the file (DESIGN 6).
 
 import path from "node:path";
-import { Failure, NAME, type Moment, dirs, readJson, sha256, zoned } from "./common.ts";
+import { Failure, NAME, dirs, readJson, sha256 } from "./common.ts";
 import { COLLECTORS } from "./collect.ts";
 import { type Model, modelFields } from "./codex.ts";
 import { defaultOf } from "./defaults.ts";
 import {
-  type Fields, type Known, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, reference, required, section, text, whole,
+  type Fields, type Known, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, reference, required, text, whole,
 } from "./fields.ts";
 import { SOURCES, type Source, sourceFields } from "./sources.ts";
-import { type LogSettings, logSettings } from "./stderr-log.ts";
+import { PARTS, type Parts } from "./parts.ts";
 import { PULLED, STEPS, type Step, kindOfStep, promptsOf } from "./steps.ts";
 
 /** A series of digests: what it reads, how it is made, what its reader wants. */
@@ -30,7 +30,7 @@ export interface Channel {
   instructions: string[];
 }
 
-export interface Config {
+export interface Config extends Parts {
   version: 1;
   timezone: string;
   /** How many questions to codex may be open at once. */
@@ -40,8 +40,6 @@ export interface Config {
   pipelines: Record<string, Step[]>;
   channels: Channel[];
   collect: { use: string }[];
-  archive: { branch: string };
-  log: LogSettings;
 }
 
 const timezone = (where: string, value: unknown): string => {
@@ -81,8 +79,7 @@ const fields: Fields<Config> = {
   pipelines: required(namesOf(listOf(anyOf(STEPS, { id: required(name), from: optional(listOf(name), []), enabled: optional(flag, defaultOf("config", "enabled")) })))),
   channels: required(listOf(object(channelFields))),
   collect: optional(listOf(anyOf<object>(COLLECTORS, {})), []),
-  archive: section({ branch: optional(text, defaultOf("archive", "branch")) }),
-  log: section(logSettings),
+  ...PARTS,
 };
 
 /** What the file defines by name, for references to it. */
@@ -176,10 +173,6 @@ export function ordered(config: Config, ids: Iterable<string>): string[] {
   const order = config.channels.map((c) => c.id);
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   return [...new Set(ids)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-}
-
-export function now(config: Config): Moment {
-  return zoned(Date.now(), config.timezone);
 }
 
 /** Checks also what only some calls need, such as the prompts, and returns

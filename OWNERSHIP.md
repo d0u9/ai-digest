@@ -9,7 +9,7 @@ exists" in `tool/test/rules.test.ts` checks the middle column.
 | Find a mounted directory | `dirs` in `tool/src/common.ts` | A literal container path |
 | Load and validate the configuration | `loadConfig` in `tool/src/config.ts` | Reading `config.json` directly |
 | Declare a setting | `Fields` of its kind, with the readers in `tool/src/fields.ts` | A check in `config.ts` or in a command |
-| Add a kind of source, step or collector | An entry in `SOURCES`, `STEPS` or `COLLECTORS` | A `switch` on `use` |
+| Add a kind of source, step or collector, or a feature's part of the file | An entry in `SOURCES`, `STEPS`, `COLLECTORS` or `PARTS` | A `switch` on `use` |
 | Report an expected error | Throw `Failure` from `tool/src/common.ts` | `process.exit` in a command |
 | Write a diagnostic | The `Logger` a function is given (`tool/src/logger.ts`) | `console.*`, `process.stderr`, values in the message |
 | Set a default, limit or time-out | `tool/assets/defaults.json`, read with `defaultOf` in `tool/src/defaults.ts` | A number in code |

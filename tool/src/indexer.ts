@@ -15,10 +15,10 @@ import path from "node:path";
 import type {
   Article, Digest, NewsArchive, NewsArticle, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry, NewsStory,
 } from "../../shared/types.ts";
-import { Failure, dirs, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { Failure, dirs, readText, sha256, writeAtomic, writeJson, now } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
-import { type Config, now, ordered } from "./config.ts";
+import { type Config, ordered } from "./config.ts";
 import { digestDates, digestUsers, readDigest } from "./store.ts";
 
 /** The modification time of every file index.json leads to. `sweep` sets the
@@ -177,7 +177,7 @@ export function run(log: Logger, config: Config): void {
     return { id: user, title, href: `channels/${user}/${publishChannel(path.join(root, user), user, title, byUser.get(user) ?? [], used)}` };
   });
   // Last, so everything it leads to is in place; only then does anything age.
-  writeJson(path.join(data, "index.json"), { version: 1, generated_at: now(config).iso, channels } satisfies NewsIndex);
+  writeJson(path.join(data, "index.json"), { version: 1, generated_at: now(config.timezone).iso, channels } satisfies NewsIndex);
   sweep(root, used);
   log.info("published", { channels: channels.length, issues: [...byUser.values()].flat().length });
   if (unread) throw new Failure(`${unread} digests could not be read and were left out; the rest is published`);

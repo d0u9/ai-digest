@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import ts from "typescript";
 import { COLLECTORS } from "../src/collect.ts";
+import { PARTS } from "../src/parts.ts";
 import { SOURCES } from "../src/sources.ts";
 import { STEPS } from "../src/steps.ts";
 
@@ -72,6 +73,7 @@ test("shared modules name no kind of source, step or collector", () => {
     if (!SHARED.includes(file.fileName) || !ts.isStringLiteralLike(node)) return undefined;
     return KINDS.includes(node.text) || kinds.has(node.text) ? node.text : undefined;
   }), []);
+  assert.deepEqual(found((node, file) => (file.fileName === "config.ts" && ts.isIdentifier(node) && node.text in PARTS ? node.text : undefined)), [], "nor a feature's part");
 });
 
 test("numbers and defaults are in assets/defaults.json, not in code", () => {
@@ -102,7 +104,7 @@ test("a log message is constant, with its values in fields", () => {
     return ts.isStringLiteral(message) ? undefined : message.getText();
   }), []);
   const adapter = found((node) => (ts.isImportDeclaration(node) && /stderr-log/.test(node.moduleSpecifier.getText()) ? "stderr-log" : undefined));
-  assert.deepEqual(adapter, ["config.ts: stderr-log", "main.ts: stderr-log"], "config reads its settings, main makes it");
+  assert.deepEqual(adapter, ["main.ts: stderr-log", "parts.ts: stderr-log"], "parts lists its settings, main makes it");
 });
 
 test("no two modules have the same function body or record shape", () => {

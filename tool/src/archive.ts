@@ -7,11 +7,19 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Digest, Markets, PulledArticle, Weather } from "../../shared/types.ts";
-import { ASSETS, Failure, dirs, readJson, readJsonl } from "./common.ts";
+import { ASSETS, Failure, dirs, readJson, readJsonl, now } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import { type Fields, optional, text } from "./fields.ts";
 import type { Logger } from "./logger.ts";
-import { type Config, now } from "./config.ts";
+import type { Config } from "./config.ts";
 import type { SpooledWindow } from "./pull.ts";
 import { promptFile, putMarkets, putRun, putWeather, readStoredDigest } from "./store.ts";
+
+export interface ArchiveSettings {
+  /** The data repository's branch. */
+  branch: string;
+}
+export const archiveFields: Fields<ArchiveSettings> = { branch: optional(text, defaultOf("archive", "branch")) };
 
 const AUTHOR = ["-c", "user.name=ai-digest", "-c", "user.email=ai-digest@localhost"];
 
@@ -116,7 +124,7 @@ export function run(log: Logger, config: Config, push = true, requirePush = fals
   if (!fs.existsSync(path.join(dirs.data, ".git"))) {
     throw new Failure(`${dirs.data} is not a clone of the data repository`);
   }
-  const today = now(config).date;
+  const today = now(config.timezone).date;
   const env = push ? sshEnv() : undefined;
 
   // A day with no digest is not archived: its weather and markets stay in

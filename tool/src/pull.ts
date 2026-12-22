@@ -11,8 +11,8 @@
 
 import path from "node:path";
 import type { Window } from "../../shared/types.ts";
-import { dirs, duration, writeJson, writeJsonl, zoned } from "./common.ts";
-import { type Config, channelOrFail, now, sourceKey } from "./config.ts";
+import { dirs, duration, writeJson, writeJsonl, zoned, now } from "./common.ts";
+import { type Config, channelOrFail, sourceKey } from "./config.ts";
 import { kindOf } from "./fields.ts";
 import type { Logger } from "./logger.ts";
 import { SOURCES } from "./sources.ts";
@@ -66,7 +66,7 @@ export function pullWindow(log: Logger, config: Config, id: string, nowMs: numbe
 export async function run(log: Logger, config: Config, id: string, api?: object): Promise<void> {
   const channel = channelOrFail(config, id);
   const settings = config.sources[channel.source.name]!;
-  const moment = now(config);
+  const moment = now(config.timezone);
   const start = pullWindow(log, config, id, moment.ms, moment.date);
   const from = zoned(start, config.timezone).iso;
   // The same link from two feeds is one article.

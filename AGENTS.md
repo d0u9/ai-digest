@@ -299,7 +299,6 @@ contract.
   `freshrss`, and the author of commits in `archive`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- `config` names the settings of `archive` and of the log.
 - `graph` and `combine` in `work` switch on the kind of a value.
 - `config` writes a channel's default title and a step's default `from` into what it
   read.

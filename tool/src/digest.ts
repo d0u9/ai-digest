@@ -16,8 +16,8 @@ import path from "node:path";
 import type { Digest, PulledArticle } from "../../shared/types.ts";
 import { runCodex } from "./codex.ts";
 import { collect } from "./collect.ts";
-import { Failure, type Moment, VERSION, dirs, readJson, readJsonl, sha256, writeAtomic, writeJson, writeJsonl } from "./common.ts";
-import { type Channel, type Config, channelOrFail, now, sourceKey, stepsOf } from "./config.ts";
+import { Failure, type Moment, VERSION, dirs, readJson, readJsonl, sha256, writeAtomic, writeJson, writeJsonl, now } from "./common.ts";
+import { type Channel, type Config, channelOrFail, sourceKey, stepsOf } from "./config.ts";
 import { type Outcome, runGraph } from "./graph.ts";
 import type { Logger } from "./logger.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
@@ -58,7 +58,7 @@ function save(channel: Channel, moment: Moment, span: SpooledWindow, pulled: Spo
 
 export async function run(log: Logger, config: Config, id: string): Promise<void> {
   const channel = channelOrFail(config, id);
-  const moment = now(config);
+  const moment = now(config.timezone);
   const steps = stepsOf(config, channel);
   const prompts = promptsOf(steps, channel);
   const span = readJson<SpooledWindow>(spool(`${id}.window.json`));

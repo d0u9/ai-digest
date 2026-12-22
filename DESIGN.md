@@ -71,6 +71,7 @@ ai-digest/
       pull.ts          fetch a channel's articles from its source
       config.ts        the configuration, read and checked (6)
       fields.ts        how a kind declares its fields
+      parts.ts         the parts of the file that belong to one feature
       sources.ts       the kinds of source: freshrss.ts
       defaults.ts      the numbers and defaults, from assets/defaults.json
       logger.ts        the logging interface; stderr-log.ts implements it
@@ -430,7 +431,8 @@ secrets. So:
 **The mechanism knows no feature.** `fields.ts` reads fields, `config.ts` the
 file. What a kind needs is declared where the kind is, and listed once: `SOURCES`
 in `sources.ts`, `STEPS` in `steps.ts`, `COLLECTORS` in `collect.ts`. A new kind is
-one file and one entry.
+one file and one entry. A part that belongs to one feature, such as `archive`, is
+declared by the feature and listed in `PARTS` in `parts.ts`.
 
 **References** are names: the `name` of a channel's source, `pipeline` and
 `model`. Each is a `reference` field, resolved against the names the file

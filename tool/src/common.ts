@@ -74,6 +74,8 @@ export function zoned(ms: number, timezone: string): Moment {
   return { ms, date, iso: `${date}T${time}${sign}${hh}:${mm}` };
 }
 
+export const now = (timezone: string): Moment => zoned(Date.now(), timezone);
+
 // ---- files -------------------------------------------------------------------
 
 export function readJson<T>(file: string): T | null {
