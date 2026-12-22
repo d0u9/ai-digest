@@ -59,7 +59,7 @@ an error; its log names the file to repair.
 | `/config/prompts/shared.md` | Preferences shared by everyone; required | digest |
 | `/config/prompts/<user>.md` | One person's preferences; optional | digest |
 | `/spool` | Files between `pull`, `digest` and `archive`, and `<user>.codex-failure.txt` after codex failed; writable | pull, digest, archive |
-| `/data` | Clone of the data repository; writable | archive, index |
+| `/data` | Clone of the data repository; writable for archive, read-only for the others | pull, digest, archive, index |
 | `/web` | Web root served by any static server; writable | index, publish-web |
 | `/codex` | codex login (`auth.json`); writable | digest |
 | `/secrets/freshrss/<user>` | That person's FreshRSS API password | pull |
@@ -80,6 +80,7 @@ key is an error:
   "freshrss": {"url": "https://rss.example.com", "timeout": 30},
   "codex": {"model": null, "reasoning_effort": null, "timeout": 900},
   "pull": {"since": "24h", "max_window": "7d", "max_chars": 4000, "unread_only": true},
+  "digest": {"recent_days": 3},
   "users": {
     "alice": {"sections": ["World", "Tech"], "skip_feeds": ["example.net"]},
     "bob": {"clocks": [{"name": "Here", "timezone": "Europe/Berlin"}]}
@@ -98,6 +99,8 @@ key is an error:
 }
 ```
 
+- `digest.recent_days`: how many days back `digest` looks in the data
+  repository so as not to report the same news again; 0 turns this off.
 - `weather`: the first place is "here", shown in detail on the dashboard.
 - `links`: groups of `http`/`https` links shown on the dashboard.
 - `clocks`: clocks, one IANA time zone each, shown with hands or digits.

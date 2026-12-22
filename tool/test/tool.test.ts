@@ -26,7 +26,7 @@ const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") +
 const input = fs.readFileSync(0, "utf8");
 process.stdout.write("echoed input: " + input);
 if (process.env.FAKE_CODEX_FAIL) { process.stderr.write("codex broke\\n"); process.exit(1); }
-const lines = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l));
+const lines = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => "n" in l);
 const title = (schema.properties.groups.items.properties.title.enum ?? ["Misc"]).at(-1);
 fs.writeFileSync(out, JSON.stringify({
   summary: "s", highlights: [{ ref: 0, why: "w" }],
@@ -210,6 +210,68 @@ test("the pull window continues from the previous digest, up to the cap", () => 
   assert.equal(pull.pullWindow(config, "bob", now, today), end.ms);
   const later = now + 30 * 86400_000;
   assert.equal(pull.pullWindow(config, "bob", later, "2099-01-01"), later - 7 * 86400_000);
+});
+
+/** Archives alice's digest of the given stories as that of `days` days ago. */
+async function reportedBefore(days: number, items: pull.Item[]): Promise<string> {
+  const config = loadConfig();
+  await pull.run(config, "alice", source(items));
+  await digest.run(config, "alice");
+  const d = read<Digest>(dir("spool/alice.json"));
+  const date = zoned(Date.parse(d.date) - days * 86400_000, "UTC").date;
+  store.putRun(date, "alice", { ...d, date }, []);
+  return date;
+}
+
+const statuses = () => fs.readFileSync(dir("spool/alice.pulled.jsonl"), "utf8").trim().split("\n")
+  .map((l) => (JSON.parse(l) as PulledArticle).status);
+
+test("an article reported on a recent day is not sent again; codex is told of it", async () => {
+  const date = await reportedBefore(3, [item(1)]);
+  await pull.run(loadConfig(), "alice", source([item(1), item(2)]));
+  // A failure keeps what the fake codex echoed, its input, in the spool.
+  process.env.FAKE_CODEX_FAIL = "1";
+  await assert.rejects(digest.run(loadConfig(), "alice"), Failure);
+  const input = fs.readFileSync(dir("spool/alice.codex-failure.txt"), "utf8");
+  assert.ok(input.includes(JSON.stringify({ reported: date, title: "Story 1", note: "n" })));
+  assert.doesNotMatch(input, /Body 1/);
+  delete process.env.FAKE_CODEX_FAIL;
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /alice: 1 articles reported in the last 3 days/);
+  const d = read<Digest>(dir("spool/alice.json"));
+  assert.deepEqual(Object.values(d.articles).map((a) => a.title), ["Story 2"]);
+  assert.deepEqual(d.stats, { pulled: 2, skipped: 0, sent: 1, selected: 1 });
+  assert.deepEqual(statuses(), ["dropped", "selected"]);
+});
+
+test("a day with only reported articles has no digest but records them", async () => {
+  await reportedBefore(1, [item(1)]);
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await digest.run(loadConfig(), "alice");
+  assert.ok(!fs.existsSync(dir("spool/alice.json")));
+  assert.deepEqual(statuses(), ["dropped"]);
+});
+
+test("recent reports leave out the day itself, older days and other people", async () => {
+  const date = await reportedBefore(0, [item(1)]);
+  await reportedBefore(4, [item(2)]);
+  const older = await reportedBefore(2, [item(3)]);
+  assert.deepEqual(store.recentlyReported("alice", date, 3).map((r) => [r.date, r.title]), [[older, "Story 3"]]);
+  assert.deepEqual(store.recentlyReported("alice", date, 0), []);
+  assert.deepEqual(store.recentlyReported("bob", date, 3), []);
+});
+
+test("a damaged recent digest does not stop today's", async () => {
+  const date = await reportedBefore(1, [item(1)]);
+  await pull.run(loadConfig(), "alice", source([item(2)]));
+  // Damaged only now: pull reads its window from this file and would refuse.
+  fs.writeFileSync(inRepo("digests", date, "alice.json"), "<<<<<<< HEAD\n");
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /not compared with today's articles/);
+  assert.equal(read<Digest>(dir("spool/alice.json")).stats.selected, 1);
+});
+
+test("configuration rejects a negative number of recent days", () => {
+  fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, digest: { recent_days: -1 } }));
+  assert.throws(() => loadConfig(), /recent_days/);
 });
 
 test("archive keeps a leftover run under its own date", async () => {

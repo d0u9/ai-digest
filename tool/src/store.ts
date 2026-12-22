@@ -16,7 +16,7 @@ import path from "node:path";
 import type {
   ArticleRow, Digest, Markets, PullRow, PulledArticle, Series, StoredDigest, StoredMarkets, Weather,
 } from "../../shared/types.ts";
-import { dirs, readJson, readJsonl, writeJson, writeJsonl } from "./common.ts";
+import { dirs, log, readJson, readJsonl, writeJson, writeJsonl } from "./common.ts";
 
 /** How many days of history `markets` rebuilds for a trend line. */
 const HISTORY_DAYS = 31;
@@ -133,6 +133,37 @@ export function readDigest(date: string, user: string): Digest | null {
     if (wanted.has(article)) articles[article] = a;
   }
   return { ...stored, articles };
+}
+
+/** An article a digest told its reader about, and what it said of it. */
+export interface Reported {
+  article: string;
+  date: string;
+  title: string;
+  note: string;
+}
+
+/** What a person's digests of the `days` days before a date reported, oldest
+ * first. The date's own digest is left out: a run that replaces it must be
+ * free to report the same articles again. A digest that cannot be read is
+ * logged and left out: a possible repeat is better than no news today. */
+export function recentlyReported(user: string, date: string, days: number): Reported[] {
+  const from = new Date(Date.parse(date) - days * 86400_000).toISOString().slice(0, 10);
+  return digestDates().filter((d) => d >= from && d < date).flatMap((d) => {
+    let digest: Digest | null = null;
+    try {
+      digest = readDigest(d, user);
+    } catch (e) {
+      log("digest", `${user} ${d}: not compared with today's articles: ${(e as Error).message}`);
+    }
+    if (!digest) return [];
+    // An article is usually both a highlight and an item; its note wins.
+    const notes = new Map([
+      ...digest.highlights.map((h) => [h.article, h.why] as const),
+      ...digest.sections.flatMap((s) => s.items.map((i) => [i.article, i.note] as const)),
+    ]);
+    return [...notes].map(([article, note]) => ({ article, date: d, title: digest.articles[article]?.title ?? "", note }));
+  });
 }
 
 export function readWeather(date: string): Weather | null {

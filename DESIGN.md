@@ -238,8 +238,9 @@ including those skipped or not selected:
 {"article": "a91c0e5b7d2f", "status": "selected"}
 ```
 
-- `status`: `selected` (in the digest), `dropped` (sent to codex, not
-  chosen), or `skipped` (removed by `skip_feeds`, never sent).
+- `status`: `selected` (in the digest), `dropped` (sent to codex and not
+  chosen, or not sent because a recent digest had it, 5.6), or `skipped`
+  (removed by `skip_feeds`, never sent).
 - An article two people pulled is one line in `articles/`, and one line in
   each person's pull list.
 - No article bodies. They are other sites' content, which raises copyright
@@ -269,10 +270,31 @@ collision negligible.
 
 ### 5.6 What codex sees
 
-Unchanged from the first version: articles are numbered in order and the
-answer refers to them by number, constrained by `schema.json`. `digest`
-replaces the numbers with article IDs afterwards and writes 5.2. Short numbers
-are hard for the model to miscopy; IDs are used only on our side.
+Articles are numbered in order and the answer refers to them by number,
+constrained by `schema.json`. `digest` replaces the numbers with article IDs
+afterwards and writes 5.2. Short numbers are hard for the model to miscopy; IDs are used only on our side.
+
+So that consecutive days do not repeat the same news, `digest` reads the
+person's digests of the `digest.recent_days` calendar days before today (3 by
+default, 0 for none) from the data repository. Nothing more is stored for it.
+
+- An article one of them selected is not sent again, by article ID, and does
+  not count in `stats.sent`. An update under the same link is therefore not
+  reported within those days.
+- The same event under another link has another ID, so only the model can
+  recognise it. The date, title and note of each article those digests
+  selected go before the day's articles, with no number, so the model cannot
+  refer to them. `rules.md` has it leave out an event already covered unless
+  there is a substantial new development.
+- `digest` logs how many articles it compares with. It stays 0 when the data
+  repository is not mounted, which is not an error.
+- After a gap longer than `recent_days`, there is nothing to compare with.
+- A recent digest that cannot be read is logged and left out of the comparison.
+- Today's own digest is not among them: a same-day re-run replaces it and
+  must be free to select the same articles.
+- When nothing new is left, there is no digest that day, as with no articles.
+  When codex selects nothing, `digest` fails as before. Either way the next
+  window still starts where the last digest ended (8.2).
 
 ### 5.7 Querying
 
@@ -318,6 +340,7 @@ The deployment renders one directory and bind-mounts it read-only at
   "freshrss": {"url": "http://freshrss:80"},
   "codex": {"model": "example-model", "reasoning_effort": "low", "timeout": 1800},
   "pull": {"since": "24h", "max_chars": 4000, "unread_only": false},
+  "digest": {"recent_days": 3},
   "users": {
     "alice": {
       "sections": ["Local", "World", "Technology", "Other"],
@@ -462,7 +485,7 @@ mounts and network it needs:
 | Command | Does | Network | Mounts |
 |---|---|---|---|
 | `pull --user U` | fetch articles, mark `skip_feeds`, write JSON Lines | internal (to FreshRSS) | config, U's FreshRSS password, data clone (read-only, for the window) |
-| `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login, data clone (read-only, for the day's weather and markets) |
+| `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login, data clone (read-only, for the day's weather and markets and the recent digests) |
 | `archive` | write to the data repository, commit, push | internet (to GitHub) | config, data clone, deploy key |
 | `index` | publish the digests as the news data contract says | none | data clone (read-only), web root |
 | `publish-web` | copy `/app/web` into the web root | none | web root |

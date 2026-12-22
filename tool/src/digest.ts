@@ -1,6 +1,7 @@
 // digest: turn one person's pulled articles into a digest with codex.
 //
-// Reads spool/<user>.articles.jsonl and spool/<user>.window.json, and writes:
+// Reads spool/<user>.articles.jsonl, spool/<user>.window.json and, so as not to
+// repeat them, the person's recent digests in the data repository, and writes:
 //
 //     spool/<user>.json            the digest (DESIGN 5.2)
 //     spool/<user>.pulled.jsonl    every pulled article's metadata and status (5.4)
@@ -28,7 +29,7 @@ import {
   readJson, readJsonl, readText, sha256, userOrFail, writeAtomic, writeJson, writeJsonl,
 } from "./common.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
-import { readStoredMarkets, readWeather } from "./store.ts";
+import { type Reported, readStoredMarkets, readWeather, recentlyReported } from "./store.ts";
 
 /** What codex answers, as schema.json constrains it. */
 export interface Answer {
@@ -75,12 +76,16 @@ function schemaFor(sections: string[]): unknown {
 
 // ---- codex -------------------------------------------------------------------
 
-function modelInput(articles: Spooled[]): string {
+function modelInput(reported: Reported[], articles: Spooled[]): string {
+  // What earlier digests said comes with the input, not the prompt: its
+  // titles are feed content too. It has no number, so it cannot be selected.
+  const before = reported.map((r) => ({ reported: r.date, title: r.title, note: r.note }));
   // Only what the model needs to judge an article. The url stays out: the
   // model has no use for it, and leaving it out means it cannot echo one.
-  return articles.map((a, n) => JSON.stringify({
+  const today = articles.map((a, n) => ({
     n, feed: a.feed, title: a.title, published: a.published, text: a.text,
-  }) + "\n").join("");
+  }));
+  return [...before, ...today].map((line) => JSON.stringify(line) + "\n").join("");
 }
 
 /** How much of each of codex's output streams a failure keeps, from its end. */
@@ -250,9 +255,13 @@ async function markets(config: Config, moment: Moment): Promise<void> {
 
 // ---- the command -----------------------------------------------------------------
 
-/** The rows without their text, as the data repository keeps them. */
-function metadata<T extends { text: string }>(rows: T[]): Omit<T, "text">[] {
-  return rows.map(({ text: _text, ...rest }) => rest);
+/** What became of each pulled article, without its text, as the data
+ * repository keeps it. */
+function outcome(pulled: Spooled[], selected: Digest["articles"]): PulledArticle[] {
+  return pulled.map(({ text: _text, ...a }) => ({
+    ...a,
+    status: a.status === "skipped" ? "skipped" : a.article in selected ? "selected" : "dropped",
+  }));
 }
 
 export async function run(config: Config, user: string): Promise<void> {
@@ -262,7 +271,11 @@ export async function run(config: Config, user: string): Promise<void> {
   const span = readJson<SpooledWindow>(path.join(dirs.spool, `${user}.window.json`));
   if (!span) throw new Failure(`no pull for ${user} in ${dirs.spool}; run pull first`);
   const pulled = readJsonl<Spooled>(path.join(dirs.spool, `${user}.articles.jsonl`));
-  const sent = pulled.filter((a) => a.status === "sent");
+  const reported = recentlyReported(user, moment.date, config.digest.recent_days);
+  const known = new Set(reported.map((r) => r.article));
+  const sent = pulled.filter((a) => a.status === "sent" && !known.has(a.article));
+  // Without the data repository mounted this is 0 every day, with no error.
+  log("digest", `${user}: ${known.size} articles reported in the last ${config.digest.recent_days} days to compare with`);
 
   await Promise.all([weather(config, moment), markets(config, moment)]);
   const digestPath = path.join(dirs.spool, `${user}.json`);
@@ -271,25 +284,21 @@ export async function run(config: Config, user: string): Promise<void> {
   for (const stale of [digestPath, pulledPath, failureFile]) fs.rmSync(stale, { force: true });
   if (!sent.length) {
     // Nothing to read is an answer, not an error, and not worth a model call.
-    // What did arrive, from skipped feeds, is still recorded.
-    if (pulled.length) writeJsonl(pulledPath, metadata(pulled));
+    // What did arrive, skipped or already reported, is still recorded.
+    if (pulled.length) writeJsonl(pulledPath, outcome(pulled, {}));
     log("digest", `${user}: no articles to digest`);
     return;
   }
 
-  const answer = runCodex(prompt, modelInput(sent), schemaFor(sections), config.codex, failureFile);
+  const answer = runCodex(prompt, modelInput(reported, sent), schemaFor(sections), config.codex, failureFile);
   const body = expand(answer, sent, sections);
   if (!body.sections.length) {
     throw new Failure(`${user}: codex selected none of ${sent.length} articles; not writing a digest`);
   }
 
-  const statuses: (Omit<Spooled, "status"> & Pick<PulledArticle, "status">)[] = pulled.map((a) => ({
-    ...a,
-    status: a.status === "skipped" ? "skipped" : a.article in body.articles ? "selected" : "dropped",
-  }));
   const sha = sha256(prompt);
   writeAtomic(path.join(dirs.spool, "prompts", `${sha}.md`), prompt);
-  writeJsonl(pulledPath, metadata(statuses));
+  writeJsonl(pulledPath, outcome(pulled, body.articles));
   const digest: Digest = {
     version: 1,
     user,

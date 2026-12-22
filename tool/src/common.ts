@@ -65,6 +65,8 @@ export interface Config {
   freshrss: { url: string | null; timeout: number };
   codex: { model: string | null; reasoning_effort: string | null; timeout: number };
   pull: { since: string; max_window: string; max_chars: number; unread_only: boolean };
+  /** How many days back `digest` looks for what it already reported; 0 for none. */
+  digest: { recent_days: number };
   users: Record<string, UserSettings>;
   weather: Place[];
   links: LinkGroup[];
@@ -82,6 +84,7 @@ const SCHEMA: Record<string, Record<string, [Kind, unknown]>> = {
     since: ["string", "24h"], max_window: ["string", "7d"],
     max_chars: ["number", 4000], unread_only: ["boolean", false],
   },
+  digest: { recent_days: ["number", 3] },
   data: { branch: ["string", "main"] },
 };
 const ENV: [string, string, string][] = [
@@ -297,6 +300,7 @@ export function loadConfig(directory = dirs.config): Config {
   const config = out as unknown as Config;
   duration(config.pull.since);
   duration(config.pull.max_window);
+  if (config.digest.recent_days < 0) throw new Failure("config: digest.recent_days must not be negative");
   return config;
 }
 

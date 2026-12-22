@@ -134,6 +134,7 @@ const config: Config = {
   freshrss: { url: null, timeout: 30 },
   codex: { model: null, reasoning_effort: null, timeout: 0 },
   pull: { since: "24h", max_window: "7d", max_chars: 4000, unread_only: false },
+  digest: { recent_days: 3 },
   users: Object.fromEntries(Object.keys(USERS).map((u) => [u, { sections: SECTIONS, skip_feeds: [], dashboard: {} }])),
   weather: PLACES,
   links: [
