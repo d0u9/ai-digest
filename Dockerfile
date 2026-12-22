@@ -33,9 +33,10 @@ FROM node:24-alpine
 LABEL org.opencontainers.image.source=https://github.com/d0u9/ai-digest
 ARG AI_DIGEST_VERSION=dev
 
-# git and ssh for archive's push; bubblewrap for codex's sandbox. npm and the
-# other package managers are never run here.
-RUN apk add --no-cache git openssh-client bubblewrap \
+# git and ssh for archive's push. codex warns that bubblewrap is missing: it is
+# for the commands of its shell, which it has not got here. npm and the other
+# package managers are never run here.
+RUN apk add --no-cache git openssh-client \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
