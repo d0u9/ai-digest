@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["edits"],
+  "properties": {
+    "edits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["i", "kind", "claim", "quote", "replacement"],
+        "properties": {
+          "i": {"type": "integer"},
+          "kind": {"type": "string", "enum": ["contradicted", "unsupported"]},
+          "claim": {"type": "string"},
+          "quote": {"type": "string"},
+          "replacement": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -78,7 +78,7 @@ key is an error:
   "version": 1,
   "timezone": "Europe/Berlin",
   "freshrss": {"url": "https://rss.example.com", "timeout": 30},
-  "codex": {"model": null, "reasoning_effort": null, "timeout": 900},
+  "codex": {"model": null, "reasoning_effort": null, "timeout": 900, "check_timeout": 300},
   "pull": {"since": "24h", "max_window": "7d", "max_chars": 4000, "unread_only": true},
   "digest": {"recent_days": 3},
   "users": {
@@ -101,6 +101,9 @@ key is an error:
 
 - `digest.recent_days`: how many days back `digest` looks in the data
   repository so as not to report the same news again; 0 turns this off.
+- `codex.timeout`: seconds codex has to write a digest. `check_timeout`: seconds
+  for each of the two questions that check it against the articles; when one
+  runs out, the digest is kept as written.
 - `weather`: the first place is "here", shown in detail on the dashboard.
 - `links`: groups of `http`/`https` links shown on the dashboard.
 - `clocks`: clocks, one IANA time zone each, shown with hands or digits.

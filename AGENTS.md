@@ -207,8 +207,8 @@ A new state path adds its row here and to the README.
   imports `web/`; of `web/`, only `fixtures/` imports `tool/`.
 - Within `tool/src`, `common` imports no other module and `store` only `common`;
   section 4 of the design gives each module its concern.
-- **Files written.** `store` and `archive` write `/data`; `pull` and `digest`
-  `/spool`, which `archive` clears; `indexer` and `publish-web` `/web`.
+- **Files written.** `store` and `archive` write `/data`; `pull`, `digest` and
+  `codex` `/spool`, which `archive` clears; `indexer` and `publish-web` `/web`.
 - **Ownership table.** [OWNERSHIP.md](OWNERSHIP.md).
 
 ### Conventions

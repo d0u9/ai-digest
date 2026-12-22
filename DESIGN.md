@@ -69,7 +69,9 @@ ai-digest/
     src/
       main.ts          subcommand dispatch
       pull.ts          fetch articles from FreshRSS
-      digest.ts        call codex; fetch the weather
+      digest.ts        have codex digest the articles; fetch the weather
+      check.ts         have codex check the digest against the articles (5.7)
+      codex.ts         start codex
       markets.ts       fetch the exchange rates and quotes
       store.ts         the data repository's layout, read and written only here (5.1)
       archive.ts       write to the data repository and push
@@ -79,6 +81,7 @@ ai-digest/
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
+      check.md, check-schema.json  the same for the check (5.7)
       known_hosts      GitHub's published SSH host key, for archive's push
     test/
   web/                 React + Vite + TypeScript
@@ -146,6 +149,13 @@ ai-digest-data/
       "items": [{"article": "a91c0e5b7d2f", "note": "a sentence or two"}]
     }
   ],
+  "checks": {
+    "notes": true,
+    "summaries": true,
+    "corrections": [
+      {"before": "12 died", "after": "10 died", "problems": [{"kind": "contradicted", "claim": "12"}]}
+    ]
+  }
 }
 ```
 
@@ -159,6 +169,8 @@ ai-digest-data/
 - Articles appear by ID only; their metadata is in that day's `articles/`
   file. The spool's copy carries an `articles` map of only the selected ones;
   `index` joins them again for the published issue (9.1).
+- `checks`: what the check against the articles did (5.7); digests made before
+  it have none.
 - Article IDs: 5.5.
 
 ### 5.3 Weather and markets: `weather/` and `markets/`
@@ -272,7 +284,7 @@ collision negligible.
 
 Articles are numbered in order and the answer refers to them by number,
 constrained by `schema.json`. `digest` replaces the numbers with article IDs
-afterwards and writes 5.2. Short numbers are hard for the model to miscopy; IDs are used only on our side.
+afterwards and writes 5.2. IDs are used only on our side.
 
 So that consecutive days do not repeat the same news, `digest` reads the
 person's digests of the `digest.recent_days` calendar days before today (3 by
@@ -296,7 +308,45 @@ default, 0 for none) from the data repository. Nothing more is stored for it.
   When codex selects nothing, `digest` fails as before. Either way the next
   window still starts where the last digest ended (8.2).
 
-### 5.7 Querying
+### 5.7 Checking what codex wrote
+
+Codex makes two kinds of mistake: it gives one article's number to what it says
+of another, and it states what no article says.
+
+**Numbers.** With each number codex copies the start of that article's title.
+Where they disagree, the title decides if it fits exactly one article. If it
+fits none but resembles the numbered article's title, it was copied with a slip
+and the number stands; otherwise the entry is left out. The copied title is then
+discarded. `digest` logs how many were corrected and left out.
+
+**Facts.** Codex is then asked twice more, first about the notes and the
+`why`s, then about the summaries. It gets the articles concerned with their text,
+the sentences about them and what recent digests reported (5.6), without the
+first prompt; a summary is compared with every selected article. It answers only
+with edits: the words that are contradicted or unsupported, and the evidence.
+`check.ts` makes the edits itself, to those words only:
+
+- Each edit names a passage of some length that is in the article.
+- A contradicted claim is replaced, and every number the edit brings in must be
+  in that passage.
+- An unsupported claim is cut out, never replaced. It stays if an article has it
+  or most of it, in runs of three characters, if the passage is in another script
+  and so cannot be compared, or if it is more than half of the text.
+
+Any other edit changes nothing. Codex often calls a faithful translation
+unsupported, so what is invented about an article in another script is only
+corrected when the article contradicts it. Every change is kept in `checks` (5.2),
+to judge whether the check is worth its cost.
+
+- The digest is saved before it is checked, and replaced after, so a run stopped
+  in between keeps it.
+- When a check fails, that part of the digest stays as written and `checks` says
+  so. Codex now and then answers nothing until it is stopped, so each of the
+  two has its own, shorter limit, `codex.check_timeout`.
+- Only the text codex was given counts, cut at `pull.max_chars`. What an article
+  itself gets wrong, or an article wrongly not selected, is not found.
+
+### 5.8 Querying
 
 Clone the data repository and query the JSON in place with DuckDB, without
 importing anything:
@@ -338,7 +388,7 @@ The deployment renders one directory and bind-mounts it read-only at
   "version": 1,
   "timezone": "Europe/Berlin",
   "freshrss": {"url": "http://freshrss:80"},
-  "codex": {"model": "example-model", "reasoning_effort": "low", "timeout": 1800},
+  "codex": {"model": "example-model", "reasoning_effort": "low", "timeout": 1800, "check_timeout": 300},
   "pull": {"since": "24h", "max_chars": 4000, "unread_only": false},
   "digest": {"recent_days": 3},
   "users": {

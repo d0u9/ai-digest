@@ -25,12 +25,24 @@ const out = args[args.indexOf("--output-last-message") + 1];
 const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") + 1], "utf8"));
 const input = fs.readFileSync(0, "utf8");
 process.stdout.write("echoed input: " + input);
+if (schema.properties.edits) {
+  if (process.env.FAKE_CHECK_ANSWER) { fs.writeFileSync(out, process.env.FAKE_CHECK_ANSWER); process.exit(0); }
+  if (process.env.FAKE_CHECK_SAVED) fs.copyFileSync(process.env.FAKE_CHECK_SAVED, process.env.FAKE_CHECK_SAVED + ".during");
+  if (process.env.FAKE_CHECK_HANG) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);
+  if (process.env.FAKE_CHECK_FAIL) { process.stderr.write("check broke\\n"); process.exit(1); }
+  const about = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => "i" in l);
+  const wrong = process.env.FAKE_CHECK ? about.filter((l) => l.statement === "n") : [];
+  fs.writeFileSync(out, JSON.stringify({ edits: wrong.map((l) => ({
+    i: l.i, kind: "contradicted", claim: "n", quote: process.env.FAKE_CHECK, replacement: "right",
+  })) }));
+  process.exit(0);
+}
 if (process.env.FAKE_CODEX_FAIL) { process.stderr.write("codex broke\\n"); process.exit(1); }
 const lines = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => "n" in l);
 const title = (schema.properties.groups.items.properties.title.enum ?? ["Misc"]).at(-1);
 fs.writeFileSync(out, JSON.stringify({
-  summary: "s", highlights: [{ ref: 0, why: "w" }],
-  groups: [{ title, summary: "g", items: lines.map((l) => ({ ref: l.n, note: "n" })) }],
+  summary: "s", highlights: [{ ref: 0, title: lines[0].title, why: "w" }],
+  groups: [{ title, summary: "g", items: lines.map((l) => ({ ref: l.n, title: l.title, note: "n" })) }],
 }));
 `;
 
@@ -297,6 +309,57 @@ test("archive dates a run with no digest by its pull", async () => {
   fs.copyFileSync(dir("spool/alice.pulled.jsonl"), dir("spool/bob.pulled.jsonl"));
   archive.run(config, false);
   assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "bob.jsonl")));
+});
+
+test("a note the articles contradict is corrected, and the digest says so", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1), item(2)]));
+  process.env.FAKE_CHECK = "body 1";
+  await digest.run(loadConfig(), "alice");
+  const d = read<Digest>(dir("spool/alice.json"));
+  assert.deepEqual(d.sections[0]!.items.map((i) => i.note), ["right", "n"], "only story 1 has the quote");
+  assert.equal(d.highlights[0]!.why, "w");
+  assert.deepEqual(d.checks, {
+    notes: true, summaries: true,
+    corrections: [{ before: "n", after: "right", problems: [{ kind: "contradicted", claim: "n" }] }],
+  });
+});
+
+test("a digest is kept as written when codex fails to check it", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  process.env.FAKE_CHECK_FAIL = "1";
+  const text = await stderrOf(() => digest.run(loadConfig(), "alice"));
+  assert.match(text, /notes not checked/);
+  assert.doesNotMatch(text, /check broke|Body 1/);
+  const d = read<Digest>(dir("spool/alice.json"));
+  assert.equal(d.sections[0]!.items[0]!.note, "n");
+  assert.deepEqual(d.checks, { notes: false, summaries: false, corrections: [] });
+});
+
+test("an answer to the check without the form asked for does not cost the digest", async () => {
+  for (const answer of ["null", "{}", '{"edits":[null]}', '{"edits":[{"i":0}]}']) {
+    await pull.run(loadConfig(), "alice", source([item(1)]));
+    process.env.FAKE_CHECK_ANSWER = answer;
+    await digest.run(loadConfig(), "alice");
+    assert.deepEqual(read<Digest>(dir("spool/alice.json")).checks, { notes: false, summaries: false, corrections: [] }, answer);
+  }
+});
+
+test("the digest is in the spool before it is checked", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  process.env.FAKE_CHECK_SAVED = dir("spool/alice.json");
+  await digest.run(loadConfig(), "alice");
+  const during = read<Digest>(dir("spool/alice.json.during"));
+  assert.equal(during.sections[0]!.items[0]!.note, "n");
+  assert.equal(during.checks!.notes, false);
+  assert.equal(read<Digest>(dir("spool/alice.json")).checks!.notes, true);
+});
+
+test("a check that hangs ends at its own limit", async () => {
+  fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, codex: { check_timeout: 1 } }));
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  process.env.FAKE_CHECK_HANG = "1";
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /summaries not checked: codex did not finish in 1 seconds/);
+  assert.equal(read<Digest>(dir("spool/alice.json")).checks!.notes, false);
 });
 
 test("codex missing leaves no failure file", async () => {

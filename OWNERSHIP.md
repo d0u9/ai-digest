@@ -12,7 +12,8 @@ a second caller needs something that has none. No test checks this table yet.
 | Write a diagnostic | `log` in `tool/src/common.ts` | `console.*`, `process.stderr` |
 | Read or write JSON and JSON Lines | `readJson`, `readJsonl`, `writeJson`, `writeJsonl` in `tool/src/common.ts` | `fs.writeFileSync` |
 | Read or write the data repository | `tool/src/store.ts` | Paths built by a command |
-| Ask codex something | `runCodex` in `tool/src/digest.ts` | Another `spawnSync("codex")` |
+| Ask codex something | `runCodex` in `tool/src/codex.ts` | Another `spawnSync("codex")` |
+| Compare what a model wrote with the original | `fold` and `mostlyIn` in `tool/src/common.ts` | An exact comparison or another normaliser |
 | Run git in the data repository | `git` in `tool/src/archive.ts` | Another `spawnSync("git")` |
 | Define what readers of the published news get | `contract/` | A format described in a reader |
 | Write or delete a published news file | `publish` and `sweep` in `tool/src/indexer.ts` | Writing under `data/channels/` elsewhere |

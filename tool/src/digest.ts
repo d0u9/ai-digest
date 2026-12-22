@@ -10,22 +10,23 @@
 //     spool/markets.json           the day's rates and quotes, likewise
 //     spool/<user>.codex-failure.txt  the end of codex's output, only when it failed
 //
-// The model never writes a title or a link. Each article is handed to it
-// under a number, it answers with numbers and its own prose, and the titles
-// and links are put back from the input. Feed content is written by strangers
+// No title or link the model writes is used. Each article is handed to it
+// under a number, it answers with numbers, the start of each title to check the
+// number by, and its own prose, and the titles and links are put back from the
+// input. What it wrote is then checked against the articles (check.ts). Feed content is written by strangers
 // and may carry instructions aimed at the model; the worst such text can do is
 // change which numbers come back and what the notes say, not put an address on
 // the page that was not in the feed.
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { Article, Digest, PulledArticle, StoredMarkets, Weather } from "../../shared/types.ts";
+import { checkDigest } from "./check.ts";
+import { runCodex } from "./codex.ts";
 import { fetchMarkets } from "./markets.ts";
 import {
   everything,
-  ASSETS, type Config, Failure, type Moment, type Place, VERSION, dirs, log, now,
+  ASSETS, type Config, Failure, type Moment, type Place, VERSION, dirs, fold, log, mostlyIn, now,
   readJson, readJsonl, readText, sha256, userOrFail, writeAtomic, writeJson, writeJsonl,
 } from "./common.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
@@ -34,8 +35,8 @@ import { type Reported, readStoredMarkets, readWeather, recentlyReported } from 
 /** What codex answers, as schema.json constrains it. */
 export interface Answer {
   summary: string;
-  groups: { title: string; summary: string; items: { ref: number; note: string }[] }[];
-  highlights: { ref: number; why: string }[];
+  groups: { title: string; summary: string; items: { ref: number; title: string; note: string }[] }[];
+  highlights: { ref: number; title: string; why: string }[];
 }
 
 // ---- the prompt (DESIGN 6.1) -----------------------------------------------
@@ -74,7 +75,7 @@ function schemaFor(sections: string[]): unknown {
   return schema;
 }
 
-// ---- codex -------------------------------------------------------------------
+// ---- the answer --------------------------------------------------------------
 
 function modelInput(reported: Reported[], articles: Spooled[]): string {
   // What earlier digests said comes with the input, not the prompt: its
@@ -86,50 +87,6 @@ function modelInput(reported: Reported[], articles: Spooled[]): string {
     n, feed: a.feed, title: a.title, published: a.published, text: a.text,
   }));
   return [...before, ...today].map((line) => JSON.stringify(line) + "\n").join("");
-}
-
-/** How much of each of codex's output streams a failure keeps, from its end. */
-const FAILURE_TAIL = 4000;
-
-function runCodex(prompt: string, input: string, schema: unknown, codex: Config["codex"], failureFile: string): Answer {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-"));
-  try {
-    const schemaPath = path.join(tmp, "schema.json");
-    fs.writeFileSync(schemaPath, JSON.stringify(schema));
-    const last = path.join(tmp, "last.json");
-    const work = path.join(tmp, "work");
-    fs.mkdirSync(work);
-    const args = [
-      "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-      "--sandbox", "read-only", "--color", "never", "--cd", work,
-      "--output-schema", schemaPath, "--output-last-message", last,
-    ];
-    if (codex.model) args.push("--model", codex.model);
-    if (codex.reasoning_effort) args.push("-c", `model_reasoning_effort=${codex.reasoning_effort}`);
-    args.push(prompt);
-    // codex echoes its whole input, article text included, so its output
-    // never goes to the log. A failure keeps the end of it in the spool.
-    const result = spawnSync("codex", args, {
-      input, encoding: "utf8", timeout: codex.timeout ? codex.timeout * 1000 : undefined,
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    const failed = result.error || result.status !== 0;
-    const tail = [result.stdout, result.stderr].filter(Boolean).map((out) => out.slice(-FAILURE_TAIL)).join("\n");
-    if (failed && tail) writeAtomic(failureFile, tail);
-    const seeFile = tail ? `; the end of its output is in ${failureFile}` : "";
-    const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT") throw new Failure("codex not found");
-    if (code === "ETIMEDOUT") throw new Failure(`codex did not finish in ${codex.timeout} seconds${seeFile}`);
-    if (result.error) throw new Failure(`codex: ${result.error.message}${seeFile}`);
-    if (result.status !== 0) throw new Failure(`codex exited with ${result.status ?? result.signal}${seeFile}`);
-    try {
-      return JSON.parse(fs.readFileSync(last, "utf8")) as Answer;
-    } catch (e) {
-      throw new Failure(`codex returned no JSON: ${(e as Error).message}`);
-    }
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 }
 
 /** One group per section, in the configured order. The schema holds titles to
@@ -148,20 +105,43 @@ export function inOrder(groups: Answer["groups"], sections: string[]): Answer["g
 
 type Body = Pick<Digest, "summary" | "highlights" | "sections" | "articles">;
 
-/** Replace article numbers with IDs; collect the selected articles. */
+/** The article an answer means. The model at times gives one article's number
+ * to what it says of another; the start of the title it copied tells. When
+ * the two disagree the title wins, if it is one article's only. When it is
+ * no article's, it may be the numbered one's copied with a slip; otherwise null. */
+export function meant(ref: number, title: string, articles: Spooled[]): Spooled | null {
+  const copied = fold(title);
+  const fits = (a: Spooled) => (copied ? fold(a.title).startsWith(copied) : a.title.trim() === title.trim());
+  const numbered = Number.isInteger(ref) ? articles[ref] : undefined;
+  if (numbered && fits(numbered)) return numbered;
+  const others = articles.filter(fits);
+  if (others.length === 1) return others[0]!;
+  if (numbered && !others.length && mostlyIn(copied, fold(numbered.title))) return numbered;
+  if (!numbered) throw new Failure(`codex referred to article ${JSON.stringify(ref)}, which does not exist`);
+  return null;
+}
+
+/** Replace article numbers with IDs; collect the selected articles. What
+ * cannot be tied to one article is left out: a note under the wrong title
+ * misleads, a missing one does not. */
 export function expand(answer: Answer, articles: Spooled[], sections: string[]): Body {
   const selected: Record<string, Article> = {};
-  const ref = (n: number): string => {
-    const a = Number.isInteger(n) ? articles[n] : undefined;
-    if (!a) throw new Failure(`codex referred to article ${JSON.stringify(n)}, which does not exist`);
+  const count = { moved: 0, dropped: 0 };
+  const id = (x: { ref: number; title: string }): string[] => {
+    const a = meant(x.ref, x.title, articles);
+    if (!a) { count.dropped++; return []; }
+    if (a !== articles[x.ref]) count.moved++;
     selected[a.article] = { title: a.title, url: a.url, feed: a.feed, site: a.site, published: a.published };
-    return a.article;
+    return [a.article];
   };
-  const highlights = answer.highlights.map((h) => ({ article: ref(h.ref), why: h.why }));
+  const highlights = answer.highlights.flatMap((h) => id(h).map((article) => ({ article, why: h.why })));
   const groups = inOrder(answer.groups, sections).map((g) => ({
     title: g.title, summary: g.summary,
-    items: g.items.map((i) => ({ article: ref(i.ref), note: i.note })),
-  }));
+    items: g.items.flatMap((i) => id(i).map((article) => ({ article, note: i.note }))),
+  })).filter((g) => g.items.length);
+  if (count.moved || count.dropped) {
+    log("digest", `article numbers that did not match their title: ${count.moved} corrected, ${count.dropped} left out`);
+  }
   return { summary: answer.summary, highlights, sections: groups, articles: selected };
 }
 
@@ -290,7 +270,7 @@ export async function run(config: Config, user: string): Promise<void> {
     return;
   }
 
-  const answer = runCodex(prompt, modelInput(reported, sent), schemaFor(sections), config.codex, failureFile);
+  const answer = runCodex<Answer>(prompt, modelInput(reported, sent), schemaFor(sections), config.codex, failureFile);
   const body = expand(answer, sent, sections);
   if (!body.sections.length) {
     throw new Failure(`${user}: codex selected none of ${sent.length} articles; not writing a digest`);
@@ -313,7 +293,12 @@ export async function run(config: Config, user: string): Promise<void> {
     },
     stats: { pulled: span.pulled, skipped: span.skipped, sent: sent.length, selected: Object.keys(body.articles).length },
     ...body,
+    checks: { notes: false, summaries: false, corrections: [] },
   };
+  // Saved before the checks: a run stopped during them keeps its digest.
   writeJson(digestPath, digest);
+  const checking = { ...config.codex, timeout: config.codex.check_timeout };
+  const ask = (p: string, input: string, schema: unknown) => runCodex(p, input, schema, checking, failureFile);
+  writeJson(digestPath, { ...digest, ...checkDigest(body, sent, reported, ask) } satisfies Digest);
   log("digest", `${user}: ${digest.stats.selected} of ${sent.length} articles selected`);
 }

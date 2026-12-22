@@ -25,8 +25,9 @@ The answer has these fields:
    today's articles.
 2. `groups`: the articles grouped by topic, usually three to eight groups.
    Each group has a short `title` and a one- or two-sentence `summary`. Its
-   `items` refer to articles by their number in `ref`, with a one-sentence
-   `note` on what the article says. Put repeated coverage of one story in one
+   `items` refer to articles by their number in `ref`, with the start of that
+   article's `title` (rule 4) and a one-sentence `note` on what the article
+   says. Put repeated coverage of one story in one
    group and keep only the one or two most informative articles. Articles
    that are plainly advertising, job listings or empty may be left out.
    Leave out an article on an event that a `reported` line already covers,
@@ -35,10 +36,18 @@ The answer has these fields:
    the same topic is not a repeat. This holds for `summary` and `highlights`
    too.
 3. `highlights`: the one to five articles most worth reading in full, by
-   `ref`, with `why` saying why.
+   `ref` and `title`, with `why` saying why.
 4. Use only numbers that appear in the input. Never invent articles, titles
-   or links.
-5. Write in the language the reader's preferences below ask for, keeping
+   or links. Every `ref` comes with a `title`: the first 40 characters of the
+   title on the line with that number, or all of a shorter one, copied exactly
+   and never translated. Take both from the same line, then write only about
+   that article.
+5. State only what the article's line says; where rule 2 has you say what is
+   new, also what the `reported` line said before. Add no number, name, cause or
+   result from elsewhere, put no words in quotation marks that it does not
+   contain, and keep how certain or finished it says something is. The
+   summaries speak only of articles listed in `groups`.
+6. Write in the language the reader's preferences below ask for, keeping
    proper names, product names and code as they are written.
 
 The reader's preferences follow. They decide what to include, what to

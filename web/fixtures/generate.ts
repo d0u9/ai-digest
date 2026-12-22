@@ -132,7 +132,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
 const config: Config = {
   version: 1, timezone: "UTC",
   freshrss: { url: null, timeout: 30 },
-  codex: { model: null, reasoning_effort: null, timeout: 0 },
+  codex: { model: null, reasoning_effort: null, timeout: 0, check_timeout: 300 },
   pull: { since: "24h", max_window: "7d", max_chars: 4000, unread_only: false },
   digest: { recent_days: 3 },
   users: Object.fromEntries(Object.keys(USERS).map((u) => [u, { sections: SECTIONS, skip_feeds: [], dashboard: {} }])),

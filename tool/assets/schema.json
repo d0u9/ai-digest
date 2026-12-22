@@ -18,9 +18,10 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["ref", "note"],
+              "required": ["ref", "title", "note"],
               "properties": {
                 "ref": {"type": "integer"},
+                "title": {"type": "string"},
                 "note": {"type": "string"}
               }
             }
@@ -33,9 +34,10 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["ref", "why"],
+        "required": ["ref", "title", "why"],
         "properties": {
           "ref": {"type": "integer"},
+          "title": {"type": "string"},
           "why": {"type": "string"}
         }
       }

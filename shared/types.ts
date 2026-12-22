@@ -63,6 +63,23 @@ export interface Digest {
     items: { article: string; note: string }[];
   }[];
   articles: Record<string, Article>;
+  /** The check against the articles' text; not in digests made before it. */
+  checks?: DigestChecks;
+}
+
+/** What the check of a digest did. `notes` and `summaries` say whether each
+ * part was checked; one codex failed on is published as it was written. */
+export interface DigestChecks {
+  notes: boolean;
+  summaries: boolean;
+  corrections: Correction[];
+}
+
+/** One text the check changed. */
+export interface Correction {
+  before: string;
+  after: string;
+  problems: { kind: "contradicted" | "unsupported"; claim: string }[];
 }
 
 /** `digests/YYYY/MM/DD/<user>.json` (5.2): a digest without its articles'

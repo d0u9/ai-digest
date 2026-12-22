@@ -33,6 +33,20 @@ export function log(command: string, message: string): void {
   process.stderr.write(`ai-digest ${command}: ${message}\n`);
 }
 
+/** Text reduced to its letters and digits, to compare what a model copied
+ * with the original: spacing, punctuation, width and case do not count. */
+export function fold(value: string): string {
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/** Whether most of the runs of three characters of one folded text are in
+ * another: the same words with a slip, or in a slightly different order.
+ * Unrelated texts share far fewer, and texts in two languages almost none. */
+export function mostlyIn(part: string, whole: string): boolean {
+  const runs = Array.from({ length: Math.max(part.length - 2, 0) }, (_, i) => part.slice(i, i + 3));
+  return runs.length > 0 && runs.filter((r) => whole.includes(r)).length * 2 > runs.length;
+}
+
 /** `24h`, `7d`, `90m` or `30s` as milliseconds. */
 export function duration(value: string): number {
   const m = /^(\d+)([smhd])$/.exec(value);
@@ -63,7 +77,7 @@ export interface Config {
   version: 1;
   timezone: string;
   freshrss: { url: string | null; timeout: number };
-  codex: { model: string | null; reasoning_effort: string | null; timeout: number };
+  codex: { model: string | null; reasoning_effort: string | null; timeout: number; check_timeout: number };
   pull: { since: string; max_window: string; max_chars: number; unread_only: boolean };
   /** How many days back `digest` looks for what it already reported; 0 for none. */
   digest: { recent_days: number };
@@ -79,7 +93,7 @@ export interface Config {
 type Kind = "string" | "string?" | "number" | "boolean";
 const SCHEMA: Record<string, Record<string, [Kind, unknown]>> = {
   freshrss: { url: ["string?", null], timeout: ["number", 30] },
-  codex: { model: ["string?", null], reasoning_effort: ["string?", null], timeout: ["number", 1800] },
+  codex: { model: ["string?", null], reasoning_effort: ["string?", null], timeout: ["number", 1800], check_timeout: ["number", 300] },
   pull: {
     since: ["string", "24h"], max_window: ["string", "7d"],
     max_chars: ["number", 4000], unread_only: ["boolean", false],
