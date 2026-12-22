@@ -436,7 +436,7 @@ declared by the feature and listed in `PARTS` in `parts.ts`.
 
 **References** are names: the `name` of a channel's source, `pipeline` and
 `model`. Each is a `reference` field, resolved against the names the file
-defines. A step's `from` names steps of its own pipeline (6.3).
+defines. A step's `from` is one too, resolved against the steps before it (6.3).
 
 **Order** counts in lists, such as steps and channels, and not among names: the
 tool that renders the file may sort those.

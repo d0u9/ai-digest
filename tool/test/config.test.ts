@@ -42,9 +42,9 @@ test("what is left out has its default", () => {
     use: "freshrss", url: "https://rss.example.com", timeout: 30, since: "24h", max_window: "7d", max_chars: 4000, unread_only: false,
   });
   assert.deepEqual(config.channels, [{
-    id: "alice", title: "alice", source: { name: "rss", account: "alice", skip_feeds: [] }, pipeline: "daily", sections: [], instructions: ["shared.md"],
+    id: "alice", title: null, source: { name: "rss", account: "alice", skip_feeds: [] }, pipeline: "daily", sections: [], instructions: ["shared.md"],
   }]);
-  assert.deepEqual(config.pipelines.daily, [{ use: "write", id: "write", from: ["pulled"], enabled: true, model: "main", select: null, instructions: [] }]);
+  assert.deepEqual(config.pipelines.daily, [{ use: "write", id: "write", from: [], enabled: true, model: "main", select: null, instructions: [] }]);
 });
 
 test("a mistake is an error that says where it is", () => {
@@ -73,8 +73,8 @@ test("a mistake is an error that says where it is", () => {
     [daily({ ...write, enabled: false }, check), /exactly one step that writes/],
     [daily(write, { ...write, id: "again", from: ["pulled"] }), /exactly one step that writes the digest and is not switched off, not 2/],
     [daily(check, write), /pipelines\.daily: check \(check\) takes digest, but pulled gives articles/],
-    [daily({ ...write, from: ["check"] }, check), /pipelines\.daily\[0\]\.from: no earlier step is named "check"; have: pulled/],
-    [daily({ ...write, from: ["write"] }), /no earlier step is named "write"/],
+    [daily({ ...write, from: ["check"] }, check), /pipelines\.daily\[0\]\.from\[0\]: nothing in the steps before it is named "check"; have: pulled/],
+    [daily({ ...write, from: ["write"] }), /nothing in the steps before it is named "write"/],
     [daily({ ...write, id: "pulled" }), /cannot be a step's id/],
     [daily(sift, { ...write, from: ["pulled"] }), /nothing takes the articles of sift/],
     [{ log: { level: "loud" } }, /log\.level must be one of debug, info, warn, error/],
@@ -87,6 +87,23 @@ test("a mistake is an error that says where it is", () => {
   ];
   for (const [change, message] of cases) {
     assert.throws(() => load(change), (e) => e instanceof Failure && message.test(e.message), JSON.stringify(change));
+  }
+});
+
+test("renaming what a reference names: it must follow, and then all is as before", () => {
+  const whole = JSON.stringify({ ...EXAMPLE, pipelines: { daily: [{ ...sift, id: "first" }, { ...write, from: ["first"] }] } });
+  const cases: [string, string, string, RegExp][] = [
+    ["models", '"main":{', '"model":"main"', /pipelines\.daily\[0\]\.model: nothing in models is named "main"; have: renamed/],
+    ["sources", '"rss":{', '"name":"rss"', /channels\[0\]\.source\.name: nothing in sources is named "rss"; have: renamed/],
+    ["pipelines", '"daily":[', '"pipeline":"daily"', /channels\[0\]\.pipeline: nothing in pipelines is named "daily"; have: renamed/],
+    ["steps", '"id":"first"', '"from":["first"]', /pipelines\.daily\[1\]\.from\[0\]: nothing in the steps before it is named "first"; have: pulled, renamed/],
+  ];
+  for (const [kind, definition, use, message] of cases) {
+    const rename = (json: string, text: string) => json.replaceAll(text, text.replace(/"(main|rss|daily|first)"/, '"renamed"'));
+    const only = rename(whole, definition);
+    assert.notEqual(only, whole, kind);
+    assert.throws(() => load(JSON.parse(only) as object), message, kind);
+    assert.equal(load(JSON.parse(rename(only, use)) as object).channels.length, 1, kind);
   }
 });
 
@@ -106,7 +123,8 @@ test("config checks the prompts too, which only digest needs", () => {
     assert.throws(() => checkedConfig(), /shared\.md is missing or empty/);
     fs.mkdirSync(path.join(root, "prompts"));
     fs.writeFileSync(path.join(root, "prompts/shared.md"), "Prefer local news.\n");
-    assert.equal(checkedConfig().channels.length, 1);
+    assert.equal(checkedConfig().channels[0]!.title, "alice", "printed with nothing left out");
+    assert.deepEqual(checkedConfig().pipelines.daily![0]!.from, ["pulled"]);
   } finally {
     if (saved === undefined) delete process.env.AI_DIGEST_CONFIG; else process.env.AI_DIGEST_CONFIG = saved;
   }

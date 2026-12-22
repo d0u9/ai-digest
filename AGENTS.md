@@ -301,8 +301,6 @@ contract.
   `freshrss`, and the author of commits in `archive`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- `config` writes a channel's default title and a step's default `from` into what it
-  read.
 - `common` serves several concerns: mounts, errors, files, time, text and article
   addresses.
 - `names` in `store` and two addresses that do not parse in `common` drop errors

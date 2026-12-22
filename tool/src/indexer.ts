@@ -18,7 +18,7 @@ import type {
 import { Failure, dirs, readText, sha256, writeAtomic, writeJson, now } from "./common.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
-import { type Config, ordered } from "./config.ts";
+import { type Config, ordered, titleOf } from "./config.ts";
 import { digestDates, digestUsers, readDigest } from "./store.ts";
 
 /** The modification time of every file index.json leads to. `sweep` sets the
@@ -171,7 +171,7 @@ export function run(log: Logger, config: Config): void {
     }
   }
   const used = new Set<string>();
-  const titles = new Map(config.channels.map((c) => [c.id, c.title]));
+  const titles = new Map(config.channels.map((c) => [c.id, titleOf(c)]));
   const channels = ordered(config, [...titles.keys(), ...byUser.keys()]).map((user) => {
     const title = titles.get(user) ?? user;
     return { id: user, title, href: `channels/${user}/${publishChannel(path.join(root, user), user, title, byUser.get(user) ?? [], used)}` };

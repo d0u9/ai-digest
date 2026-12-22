@@ -11,7 +11,7 @@ import { COLLECTORS } from "./collect.ts";
 import { type Model, modelFields } from "./codex.ts";
 import { defaultOf } from "./defaults.ts";
 import {
-  type Fields, type Known, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, reference, required, text, whole,
+  type Fields, type Known, type Reader, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, orNull, reference, required, text, whole,
 } from "./fields.ts";
 import { SOURCES, type Source, sourceFields } from "./sources.ts";
 import { PARTS, type Parts } from "./parts.ts";
@@ -20,7 +20,8 @@ import { PULLED, STEPS, type Step, kindOfStep, promptsOf } from "./steps.ts";
 /** A series of digests: what it reads, how it is made, what its reader wants. */
 export interface Channel {
   id: string;
-  title: string;
+  /** Null for its id. */
+  title: string | null;
   /** The source it reads, by name, and what the source needs to know of it. */
   source: { name: string } & Record<string, unknown>;
   pipeline: string;
@@ -55,8 +56,7 @@ const name = matching(NAME, `a name like ${NAME.source}`);
 
 const channelFields: Fields<Channel> = {
   id: required(name),
-  // Empty stands for the id until the channel is read.
-  title: optional(text, ""),
+  title: optional(orNull(text), null),
   source: required((where, value, known) => {
     const source = reference("sources")(`${where}.name`, isObject(value) ? value.name : undefined, known);
     const { name: _name, ...own } = value as Record<string, unknown>;
@@ -65,6 +65,22 @@ const channelFields: Fields<Channel> = {
   pipeline: required(reference("pipelines")),
   sections: optional(listOf(text), []),
   instructions: required(listOf(fileName)),
+};
+
+const step = anyOf(STEPS, {
+  id: required(name),
+  from: optional(listOf(reference("the steps before it")), []),
+  enabled: optional(flag, defaultOf("config", "enabled")),
+});
+
+/** The steps of a pipeline. Each knows only those before it, so that no cycle
+ * can be written. */
+const stepList: Reader<Step[]> = (where, value, known) => {
+  const ids = Array.isArray(value) ? value.map((s: unknown) => (isObject(s) ? String(s.id) : "")) : [];
+  return listOf((at, given, all) => {
+    const n = (value as unknown[]).indexOf(given);
+    return step(at, given, { ...all, "the steps before it": [PULLED, ...ids.slice(0, n)] });
+  })(where, value, known);
 };
 
 const fields: Fields<Config> = {
@@ -76,7 +92,7 @@ const fields: Fields<Config> = {
   parallel: optional(whole(1), defaultOf("config", "parallel")),
   sources: required(namesOf(anyOf(SOURCES, sourceFields))),
   models: required(namesOf(object(modelFields))),
-  pipelines: required(namesOf(listOf(anyOf(STEPS, { id: required(name), from: optional(listOf(name), []), enabled: optional(flag, defaultOf("config", "enabled")) })))),
+  pipelines: required(namesOf(stepList)),
   channels: required(listOf(object(channelFields))),
   collect: optional(listOf(anyOf<object>(COLLECTORS, {})), []),
   ...PARTS,
@@ -101,8 +117,17 @@ function unique(where: string, values: string[]): void {
 /** A channel's steps that are not switched off. What takes from one that is,
  * takes from what that one would have. */
 export function stepsOf(config: Config, channel: Channel): Step[] {
-  return enabled(config.pipelines[channel.pipeline]!);
+  return enabled(connected(config.pipelines[channel.pipeline]!));
 }
+
+/** The steps with what the file left out: a step without `from` takes from the
+ * one before it. */
+function connected(steps: Step[]): Step[] {
+  return steps.map((s, n) => ({ ...s, from: s.from.length ? s.from : [steps[n - 1]?.id ?? PULLED] }));
+}
+
+/** What a channel is called: its title, or its id. */
+export const titleOf = (channel: Channel): string => channel.title ?? channel.id;
 
 function enabled(steps: Step[]): Step[] {
   const off = new Map<string, string[]>();
@@ -115,19 +140,11 @@ function enabled(steps: Step[]): Step[] {
   });
 }
 
-/** A pipeline with every `from` filled in, the step before being the default,
- * after checking that it makes one digest and wastes nothing. A step takes
- * only from earlier ones, so there can be no cycle. */
-function linked(where: string, given: Step[]): Step[] {
-  unique(where, given.map((s) => s.id));
-  if (given.some((s) => s.id === PULLED)) throw new Failure(`config: ${where}: ${PULLED} is where the articles come in and cannot be a step's id`);
-  const steps = given.map((s, n) => ({ ...s, from: s.from.length ? s.from : [given[n - 1]?.id ?? PULLED] }));
-  steps.forEach((s, n) => {
-    const earlier = [PULLED, ...steps.slice(0, n).map((e) => e.id)];
-    const unknown = s.from.find((id) => !earlier.includes(id));
-    if (unknown !== undefined) throw new Failure(`config: ${where}[${n}].from: no earlier step is named ${JSON.stringify(unknown)}; have: ${earlier.join(", ")}`);
-  });
-  const used = enabled(steps);
+/** Whether a pipeline makes one digest and wastes nothing. */
+function checkPipeline(where: string, steps: Step[]): void {
+  unique(where, steps.map((s) => s.id));
+  if (steps.some((s) => s.id === PULLED)) throw new Failure(`config: ${where}: ${PULLED} is where the articles come in and cannot be a step's id`);
+  const used = enabled(connected(steps));
   const writers = used.filter((s) => kindOfStep(s).takes !== kindOfStep(s).gives);
   if (writers.length !== 1) throw new Failure(`config: ${where} must have exactly one step that writes the digest and is not switched off, not ${writers.length}`);
   const gives = new Map([[PULLED, "articles"], ...used.map((s) => [s.id, kindOfStep(s).gives] as const)]);
@@ -139,7 +156,6 @@ function linked(where: string, given: Step[]): Step[] {
   const taken = new Set(used.flatMap((s) => s.from));
   const idle = used.find((s) => gives.get(s.id) === "articles" && !taken.has(s.id));
   if (idle) throw new Failure(`config: ${where}: nothing takes the articles of ${idle.id}`);
-  return steps;
 }
 
 export function loadConfig(directory = dirs.config): Config {
@@ -152,8 +168,8 @@ export function loadConfig(directory = dirs.config): Config {
   unique("collect", config.collect.map((c) => c.use));
   const reserved = config.channels.find((c) => RESERVED.includes(c.id));
   if (reserved) throw new Failure(`config: channels: ${reserved.id} cannot be an id`);
-  const pipelines = Object.fromEntries(Object.entries(config.pipelines).map(([name, steps]) => [name, linked(`pipelines.${name}`, steps)]));
-  return { ...config, pipelines, channels: config.channels.map((c) => ({ ...c, title: c.title || c.id })) };
+  for (const [name, steps] of Object.entries(config.pipelines)) checkPipeline(`pipelines.${name}`, steps);
+  return config;
 }
 
 export function channelOrFail(config: Config, id: string): Channel {
@@ -176,9 +192,13 @@ export function ordered(config: Config, ids: Iterable<string>): string[] {
 }
 
 /** Checks also what only some calls need, such as the prompts, and returns
- * the configuration with every default filled in. */
+ * the configuration as it is understood, with nothing left out. */
 export function checkedConfig(): Config {
   const config = loadConfig();
   for (const channel of config.channels) promptsOf(stepsOf(config, channel), channel);
-  return config;
+  return {
+    ...config,
+    pipelines: Object.fromEntries(Object.entries(config.pipelines).map(([name, steps]) => [name, connected(steps)])),
+    channels: config.channels.map((c) => ({ ...c, title: titleOf(c) })),
+  };
 }
