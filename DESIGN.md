@@ -34,7 +34,7 @@ Non-goals:
 - No server side: the website is static files served by a web server, with
   no API and no database.
 - No article bodies are stored, only metadata such as title and link (5.4).
-- No login or per-person access control yet (12).
+- No login or per-person access control yet (11).
 
 ## 3. Repositories and artifacts
 
@@ -74,7 +74,6 @@ ai-digest/
       indexer.ts       generate the website's data from the data repository
       publish-web.ts   copy the page files into the web root
       notify.ts        tell a reader such as n8n that latest.json may have changed
-      migrate.ts       convert a data repository in the earlier layout (11)
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
@@ -470,7 +469,6 @@ mounts and network it needs:
 | `index` | generate the website's data from the data repository | none | data clone (read-only), web root |
 | `publish-web` | copy `/app/web` into the web root | none | web root |
 | `notify` | empty POST to a reader that `latest.json` may have changed | the reader's network only | none |
-| `migrate` | convert a data repository in the earlier layout (11) | none | data clone |
 
 Steps pass files through a spool directory, so each one can be
 inspected when something goes wrong.
@@ -677,26 +675,7 @@ The deploy key is generated on the host (`ssh-keygen -t ed25519`). The private
 key stays in the deployment's `secrets/` directory, mode 0600, readable only
 by the deploying user. It is never put in an image or in any repository.
 
-## 11. Migration
-
-Data repositories written before 5.1 kept one directory per day with
-everything in it: `YYYY/MM/DD/<user>.json` with the articles' metadata
-inside, `<user>.pulled.jsonl` with the metadata again plus the status, and
-`weather.json` and `markets.json`, the latter with a month of history each
-day. `migrate` converts such a repository once:
-
-1. Each old day is written through `store.ts`: the digest without its
-   articles, the articles of the digest and of the pull list merged into the
-   day's `articles/` file, the statuses into `pulls/`, the weather, and the
-   markets without their history.
-2. The old day directories are removed, and the result is one commit, which
-   the next `archive` pushes.
-3. With no old day left, it does nothing, so a deployment may run it on
-   every install until every host has converted; then it is removed.
-
-Readers know only the layout in 5.1.
-
-## 12. Later
+## 11. Later
 
 - **Per-person access control.** Anyone who can open the website can read
   everyone's digests. If needed, the web server can require a login per
@@ -710,7 +689,7 @@ Readers know only the layout in 5.1.
   has loaded; beyond that, `index` generates a search index file.
 - **Scheduling.** A systemd timer calls `run`.
 
-## 13. Open questions
+## 12. Open questions
 
 - The clone of the data repository on the host: proposed at
   `<deployment root>/ai-digest/data`.

@@ -9,7 +9,6 @@ import * as archive from "./archive.ts";
 import { Failure, VERSION, loadConfig } from "./common.ts";
 import * as digest from "./digest.ts";
 import * as indexer from "./indexer.ts";
-import * as migrate from "./migrate.ts";
 import * as notify from "./notify.ts";
 import * as publishWeb from "./publish-web.ts";
 import * as pull from "./pull.ts";
@@ -22,7 +21,6 @@ const USAGE = `usage: ai-digest <command> [options]
   index [--all]       generate the website's data from the data repository
   notify --url U      POST to U that data/latest.json may have changed
   publish-web         copy the pages into the web root
-  migrate             convert the data repository to one tree per kind
   --version`;
 
 export async function main(argv: string[]): Promise<void> {
@@ -59,7 +57,6 @@ export async function main(argv: string[]): Promise<void> {
     case "index": return indexer.run(loadConfig(), values.all);
     case "notify": return notify.run(need("url"));
     case "publish-web": return publishWeb.run();
-    case "migrate": return migrate.run();
     default:
       throw new Failure(`unknown command ${JSON.stringify(command ?? "")}\n${USAGE}`);
   }

@@ -140,10 +140,6 @@ export function readDigest(date: string, user: string): Digest | null {
   return { ...stored, articles };
 }
 
-export function readPulls(date: string, user: string): PullRow[] {
-  return readRows<PullRow>(userFile("pulls", date, user, ".jsonl"));
-}
-
 export function readWeather(date: string): Weather | null {
   return readJson<Weather>(dayFile("weather", date, ".json"));
 }

@@ -372,27 +372,6 @@ export function dayDir(root: string, date: string): string {
   return path.join(root, ...date.split("-"));
 }
 
-function entries(directory: string, pattern: RegExp): string[] {
-  try {
-    return fs.readdirSync(directory).filter((n) => pattern.test(n)).sort();
-  } catch {
-    return [];
-  }
-}
-
-/** Every `YYYY-MM-DD` with a directory under root, oldest first. */
-export function days(root: string): string[] {
-  const found: string[] = [];
-  for (const y of entries(root, /^\d{4}$/)) {
-    for (const m of entries(path.join(root, y), /^\d{2}$/)) {
-      for (const d of entries(path.join(root, y, m), /^\d{2}$/)) {
-        if (fs.statSync(path.join(root, y, m, d)).isDirectory()) found.push(`${y}-${m}-${d}`);
-      }
-    }
-  }
-  return found;
-}
-
 // ---- files -------------------------------------------------------------------
 
 export function readJson<T>(file: string): T | null {

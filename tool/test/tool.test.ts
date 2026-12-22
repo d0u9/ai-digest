@@ -13,7 +13,6 @@ import * as archive from "../src/archive.ts";
 import { Failure, articleId, dayDir, loadConfig, writeJson, zoned } from "../src/common.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
-import * as migrate from "../src/migrate.ts";
 import * as notify from "../src/notify.ts";
 import * as pull from "../src/pull.ts";
 import * as store from "../src/store.ts";
@@ -264,28 +263,6 @@ test("markets keep the day's values; the history is read back from the days befo
   assert.equal(read<{ rates: object[] }>(inRepo("markets", "2026-09", "27.json")).rates.some((r) => "history" in r), false);
   assert.deepEqual(store.readMarkets("2026-09-27")!.rates[0]!.history,
     [{ date: "2026-09-26", value: 1.1 }, { date: "2026-09-27", value: 1.2 }]);
-});
-
-test("migrate splits the old day directories into one tree per kind", () => {
-  const old = path.join(dayDir(dir("data"), "2026-09-27"));
-  const article = { title: "Story 1", url: "https://news.example/1", feed: "news.example", site: "news.example", published: "p" };
-  writeJson(path.join(old, "alice.json"), {
-    version: 1, user: "alice", date: "2026-09-27", generated_at: "g", run: {}, stats: { sent: 2, selected: 1 },
-    summary: "s", highlights: [], sections: [{ title: "Other", summary: "", items: [{ article: "a1", note: "n" }] }],
-    articles: { a1: article },
-  });
-  fs.writeFileSync(path.join(old, "alice.pulled.jsonl"),
-    [{ article: "a1", ...article, author: "x", status: "selected" }, { article: "a2", ...article, author: "", status: "dropped" }]
-      .map((r) => JSON.stringify(r) + "\n").join(""));
-  writeJson(path.join(old, "weather.json"), { version: 1, date: "2026-09-27", places: [] });
-  migrate.run();
-  assert.ok(!fs.existsSync(path.join(dir("data"), "2026")));
-  assert.deepEqual(store.readDigest("2026-09-27", "alice")!.articles, { a1: article });
-  assert.deepEqual(store.readPulls("2026-09-27", "alice").map((r) => r.status), ["selected", "dropped"]);
-  assert.equal(store.readWeather("2026-09-27")!.date, "2026-09-27");
-  const log = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
-  assert.match(log.stdout, /migrate 1 days/);
-  migrate.run(); // nothing left: no second commit, no error
 });
 
 test("archive rebases onto commits another host pushed, then pushes", async () => {

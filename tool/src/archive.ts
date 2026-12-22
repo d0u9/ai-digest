@@ -12,7 +12,7 @@ import { promptFile, putMarkets, putRun, putWeather, readStoredDigest } from "./
 
 const AUTHOR = ["-c", "user.name=ai-digest", "-c", "user.email=ai-digest@localhost"];
 
-export function git(args: string[], options: { check?: boolean; env?: NodeJS.ProcessEnv } = {}) {
+function git(args: string[], options: { check?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   const result = spawnSync("git", ["-C", dirs.data, ...AUTHOR, ...args], {
     encoding: "utf8", env: options.env ?? process.env,
   });
