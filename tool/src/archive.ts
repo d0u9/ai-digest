@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Digest, Markets, PulledArticle, Weather } from "../../shared/types.ts";
-import { ASSETS, type Config, Failure, dirs, log, now, readJson, readJsonl } from "./common.ts";
+import { ASSETS, Failure, dirs, log, readJson, readJsonl } from "./common.ts";
+import { type Config, now } from "./config.ts";
 import type { SpooledWindow } from "./pull.ts";
 import { promptFile, putMarkets, putRun, putWeather, readStoredDigest } from "./store.ts";
 
@@ -52,7 +53,7 @@ function storeSpool(config: Config, today: string): { done: string[]; dates: str
   const markets = path.join(dirs.spool, "markets.json");
   const m = readJson<Markets>(markets);
   if (m?.date === today) { putMarkets(m); done.push(markets); }
-  for (const user of Object.keys(config.users)) {
+  for (const { id: user } of config.channels) {
     const digestFile = path.join(dirs.spool, `${user}.json`);
     const pulledFile = path.join(dirs.spool, `${user}.pulled.jsonl`);
     const digest = readJson<Digest>(digestFile);
@@ -77,7 +78,7 @@ function storeSpool(config: Config, today: string): { done: string[]; dates: str
 }
 
 function message(config: Config, date: string): string {
-  const counts = Object.keys(config.users).flatMap((user) => {
+  const counts = config.channels.flatMap(({ id: user }) => {
     const digest = readStoredDigest(date, user);
     return digest ? [`${user} ${digest.stats.selected}`] : [];
   });
@@ -119,7 +120,7 @@ export function run(config: Config, push = true, requirePush = false): void {
 
   // A day with no digest is not archived: its weather and markets stay in
   // the spool, for a later run that day to commit with a digest.
-  const anyDigest = Object.keys(config.users).some((u) => fs.existsSync(path.join(dirs.spool, `${u}.json`)));
+  const anyDigest = config.channels.some((c) => fs.existsSync(path.join(dirs.spool, `${c.id}.json`)));
   if (!anyDigest) {
     log("archive", "no digest in the spool; nothing to commit");
   } else {
@@ -139,7 +140,7 @@ export function run(config: Config, push = true, requirePush = false): void {
     log("archive", "push skipped (--no-push); the commit stays local");
     return;
   }
-  if (!pushRebasing(config.data.branch, env) && requirePush) {
+  if (!pushRebasing(config.archive.branch, env) && requirePush) {
     throw new Failure("could not push the archive to the remote");
   }
 }

@@ -6,7 +6,8 @@
 
 import { parseArgs } from "node:util";
 import * as archive from "./archive.ts";
-import { Failure, VERSION, loadConfig } from "./common.ts";
+import { Failure, VERSION } from "./common.ts";
+import { checkedConfig, loadConfig } from "./config.ts";
 import * as digest from "./digest.ts";
 import * as indexer from "./indexer.ts";
 import * as notify from "./notify.ts";
@@ -15,8 +16,10 @@ import * as pull from "./pull.ts";
 
 const USAGE = `usage: ai-digest <command> [options]
 
-  pull --user U       fetch U's articles from FreshRSS into the spool
-  digest --user U     have codex digest U's articles; fetch the day's weather
+  channels            list the channels, one id a line, for a script to call pull and digest
+  config              check the configuration and the prompts; print it with its defaults
+  pull --channel C    fetch C's articles from its source into the spool
+  digest --channel C  run C's pipeline on them; collect the day's weather and markets
   archive [--no-push | --require-push] commit the spool to the data repository and push
   index               publish the data repository's digests as the news data contract says
   notify --url U      POST to U that data/index.json may have changed
@@ -32,22 +35,28 @@ export async function main(argv: string[]): Promise<void> {
   const { values } = parseArgs({
     args: rest,
     options: {
-      user: { type: "string" },
+      channel: { type: "string" },
       url: { type: "string" },
       "no-push": { type: "boolean", default: false },
       "require-push": { type: "boolean", default: false },
     },
     strict: true,
   });
-  const need = (name: "user" | "url"): string => {
+  const need = (name: "channel" | "url"): string => {
     const value = values[name];
     if (!value) throw new Failure(`--${name} is required`);
     return value;
   };
 
   switch (command) {
-    case "pull": return pull.run(loadConfig(), need("user"));
-    case "digest": return digest.run(loadConfig(), need("user"));
+    case "channels":
+      for (const { id } of loadConfig().channels) console.log(id);
+      return;
+    case "config":
+      console.log(JSON.stringify(checkedConfig(), null, 2));
+      return;
+    case "pull": return pull.run(loadConfig(), need("channel"));
+    case "digest": return digest.run(loadConfig(), need("channel"));
     case "archive":
       if (values["no-push"] && values["require-push"]) {
         throw new Failure("--no-push and --require-push are mutually exclusive");

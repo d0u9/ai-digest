@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["events"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["keep", "same"],
+        "properties": {
+          "keep": {"type": "array", "items": {"$ref": "#/$defs/article"}},
+          "same": {"type": "array", "items": {"$ref": "#/$defs/article"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "article": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "title"],
+      "properties": {
+        "ref": {"type": "integer"},
+        "title": {"type": "string"}
+      }
+    }
+  }
+}

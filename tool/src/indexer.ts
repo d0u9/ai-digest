@@ -15,7 +15,8 @@ import path from "node:path";
 import type {
   Article, Digest, NewsArchive, NewsArticle, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry, NewsStory,
 } from "../../shared/types.ts";
-import { type Config, Failure, dirs, log, now, ordered, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { Failure, dirs, log, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { type Config, now, ordered } from "./config.ts";
 import { digestDates, digestUsers, readDigest } from "./store.ts";
 
 /** How long a file outlives the last index.json that led to it, in milliseconds. */
@@ -136,7 +137,7 @@ function sweep(directory: string, used: Set<string>): void {
 
 /** Publishes a person's issues, given newest first, and returns the name of
  * their channel file. */
-function publishChannel(directory: string, user: string, all: NewsIssue[], used: Set<string>): string {
+function publishChannel(directory: string, user: string, title: string, all: NewsIssue[], used: Set<string>): string {
   const months = new Map<string, NewsIssueEntry[]>();
   for (const issue of all) {
     const href = `issues/${publish(path.join(directory, "issues"), issue.id, issue, used)}`;
@@ -152,7 +153,7 @@ function publishChannel(directory: string, user: string, all: NewsIssue[], used:
     };
   });
   const latest = [...months.values()][0]?.[0];
-  const channel: NewsChannel = { version: 1, id: user, title: user, latest, archives };
+  const channel: NewsChannel = { version: 1, id: user, title, latest, archives };
   return publish(directory, "channel", channel, used);
 }
 
@@ -169,10 +170,11 @@ export function run(config: Config): void {
     }
   }
   const used = new Set<string>();
-  const channels = ordered(config, [...Object.keys(config.users), ...byUser.keys()]).map((user) => ({
-    id: user, title: user,
-    href: `channels/${user}/${publishChannel(path.join(root, user), user, byUser.get(user) ?? [], used)}`,
-  }));
+  const titles = new Map(config.channels.map((c) => [c.id, c.title]));
+  const channels = ordered(config, [...titles.keys(), ...byUser.keys()]).map((user) => {
+    const title = titles.get(user) ?? user;
+    return { id: user, title, href: `channels/${user}/${publishChannel(path.join(root, user), user, title, byUser.get(user) ?? [], used)}` };
+  });
   // Last, so everything it leads to is in place; only then does anything age.
   writeJson(path.join(data, "index.json"), { version: 1, generated_at: now(config).iso, channels } satisfies NewsIndex);
   sweep(root, used);

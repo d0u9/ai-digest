@@ -6,13 +6,19 @@ a second caller needs something that has none. No test checks this table yet.
 | To do | Use | Not |
 |---|---|---|
 | Find a mounted directory | `dirs` in `tool/src/common.ts` | A literal container path |
-| Load and validate the configuration | `loadConfig` in `tool/src/common.ts` | Reading `config.json` directly |
-| Declare a setting | `SCHEMA` in `tool/src/common.ts` | A check in a command |
+| Load and validate the configuration | `loadConfig` in `tool/src/config.ts` | Reading `config.json` directly |
+| Declare a setting | `Fields` of its kind, with the readers in `tool/src/fields.ts` | A check in `config.ts` or in a command |
+| Add a kind of source, step or collector | An entry in `SOURCES`, `STEPS` or `COLLECTORS` | A `switch` on `use` |
 | Report an expected error | Throw `Failure` from `tool/src/common.ts` | `process.exit` in a command |
 | Write a diagnostic | `log` in `tool/src/common.ts` | `console.*`, `process.stderr` |
 | Read or write JSON and JSON Lines | `readJson`, `readJsonl`, `writeJson`, `writeJsonl` in `tool/src/common.ts` | `fs.writeFileSync` |
 | Read or write the data repository | `tool/src/store.ts` | Paths built by a command |
 | Ask codex something | `runCodex` in `tool/src/codex.ts` | Another `spawnSync("codex")` |
+| Run steps, or limit how many questions are open | `runGraph` and `limiter` in `tool/src/graph.ts` | A loop over steps in a command |
+| Make one value of several | `combine` in `tool/src/work.ts` | A merge in a step |
+| Read or change a digest's texts | `mapTexts` and `bodyOf` in `tool/src/work.ts` | A walk over sections and items |
+| Put the reader's preferences in a prompt | `preferences` in `tool/src/prompt.ts` | Reading `prompts/` in a step |
+| Tell which article an answer means | `named` in `tool/src/prompt.ts` | `articles[ref]` alone |
 | Compare what a model wrote with the original | `fold` and `mostlyIn` in `tool/src/common.ts` | An exact comparison or another normaliser |
 | Run git in the data repository | `git` in `tool/src/archive.ts` | Another `spawnSync("git")` |
 | Define what readers of the published news get | `contract/` | A format described in a reader |

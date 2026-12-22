@@ -205,8 +205,9 @@ A new state path adds its row here and to the README.
 - `contract/` is data and rules only; `tool/test` reads it.
 - Bottom up: `shared/` imports neither `tool/` nor `web/`; `tool/` never
   imports `web/`; of `web/`, only `fixtures/` imports `tool/`.
-- Within `tool/src`, `common` imports no other module and `store` only `common`;
-  section 4 of the design gives each module its concern.
+- Within `tool/src`, `common` imports no other module, and section 4 of the design
+  gives each module its concern. A kind of source, step or collector imports only
+  types from `config` and from its registry.
 - **Files written.** `store` and `archive` write `/data`; `pull`, `digest` and
   `codex` `/spool`, which `archive` clears; `indexer` and `publish-web` `/web`.
 - **Ownership table.** [OWNERSHIP.md](OWNERSHIP.md).
@@ -276,14 +277,20 @@ contract. No test guards the other rules yet; they are kept by review.
 - In code: service URLs, the mounts' default paths, the lists of HTML tags in
   `pull`, and the author of commits in `archive`.
 - Defaults, limits and time-outs are in code.
-- Parts of the prompts are in code, in `digest`.
+- Parts of the prompts are in code, in `prompt`, `sift` and `write`.
 - There is no logging interface: `log` is a global function that formats values into
   its message and has neither levels nor fields.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- The type of a place is written in `common` and in `shared/types.ts`.
-- `common` holds the configuration of every feature.
+- The types of a place, of a reference to an article and of what a prompt needs of
+  a channel are written more than once.
+- `config` names the settings of `archive`.
+- `pull` reads FreshRSS itself, whatever kind of source a channel names.
+- `graph` and `combine` in `work` switch on the kind of a value.
+- `config` writes a channel's default title and a step's default `from` into what it
+  read.
 - `common` serves several concerns: mounts, errors, files, time, text and article
   addresses.
+- `codex` drops an error in writing its input silently.
 - `names` in `store` and two addresses that do not parse in `common` drop errors
   silently.

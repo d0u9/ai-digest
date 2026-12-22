@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Article, Digest, Markets, Series, Weather } from "../../shared/types.ts";
-import { type Config, articleId } from "../../tool/src/common.ts";
+import { articleId } from "../../tool/src/common.ts";
+import type { Config } from "../../tool/src/config.ts";
 import { putMarkets, putRun, putWeather } from "../../tool/src/store.ts";
 
 const here = import.meta.dirname;
@@ -117,7 +118,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
     const highlights = [...used].slice(0, 5).map((a) => ({ article: a, why: pick(WHYS) }));
     const digest: Digest = {
       version: 1, user, date, generated_at: iso,
-      run: { tool: "dev", model: "example-model", reasoning_effort: "low" },
+      run: { tool: "dev", pipeline: "daily" },
       stats: { pulled: int(120, 260), skipped: int(0, 12), sent: 100, selected: used.size },
       summary: `${user}'s made-up summary for ${date}. The biggest local story is a delayed bridge, now two years behind schedule. `
         + "Abroad, talks on a trade agreement resumed after a month's pause. In technology, a widely used compiler "
@@ -130,38 +131,11 @@ for (let i = DAYS - 1; i >= 0; i--) {
 }
 
 const config: Config = {
-  version: 1, timezone: "UTC",
-  freshrss: { url: null, timeout: 30 },
-  codex: { model: null, reasoning_effort: null, timeout: 0, check_timeout: 300 },
-  pull: { since: "24h", max_window: "7d", max_chars: 4000, unread_only: false },
-  digest: { recent_days: 3 },
-  users: Object.fromEntries(Object.keys(USERS).map((u) => [u, { sections: SECTIONS, skip_feeds: [], dashboard: {} }])),
-  weather: PLACES,
-  links: [
-    { title: "Links", items: [{ name: "Example", url: "https://example.com/" }, { name: "Sample", url: "https://example.org/" }] },
-  ],
-  clocks: [
-    { name: "Here", timezone: "UTC" },
-    { name: "East", timezone: "Asia/Tokyo" },
-    { name: "West", timezone: "America/New_York" },
-    { name: "纽约", timezone: "America/New_York" },
-  ],
-  holidays: [{ name: "Example", country: "AU", region: "AU-NSW" }, { name: "Sample", country: "CN" }],
-  // Real currency codes, so the browser's live rates can be tried; made-up
-  // symbols, which only the saved snapshot has.
-  markets: {
-    rates: [{ base: "EUR", quote: "USD" }, { base: "EUR", quote: "GBP" }, { base: "USD", quote: "JPY" }, { base: "USD", quote: "CHF" }],
-    quotes: QUOTES.map(([name, symbol]) => ({ name, symbol })),
-  },
-  data: { branch: "main" },
-};
-// bob has an own dashboard: fewer places, other clocks, one rate
-// and two quotes, other links. The rest is the shared one.
-config.users.bob!.dashboard = {
-  weather: PLACES.slice(1, 3),
-  clocks: [{ name: "Here", timezone: "UTC" }, { name: "South", timezone: "Pacific/Auckland" }],
-  markets: { rates: [{ base: "USD", quote: "JPY" }], quotes: QUOTES.slice(3, 5).map(([name, symbol]) => ({ name, symbol })) },
-  links: [{ title: "Bob's", items: [{ name: "Example", url: "https://example.net/" }] }],
+  version: 1, timezone: "UTC", parallel: 1, models: {}, collect: [], archive: { branch: "main" },
+  sources: { rss: { use: "freshrss" } }, pipelines: { daily: [] },
+  channels: Object.keys(USERS).map((id) => ({
+    id, title: id, source: { name: "rss", account: id }, pipeline: "daily", sections: SECTIONS, instructions: [],
+  })),
 };
 run(config);
 fs.rmSync(data, { recursive: true, force: true });

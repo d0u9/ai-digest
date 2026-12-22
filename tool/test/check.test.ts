@@ -2,10 +2,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Edit, applyEdit, checkDigest, checkStatements } from "../src/check.ts";
+import { type Edit, applyEdit, checkStatements, statementsOf } from "../src/check.ts";
 import { Failure, fold } from "../src/common.ts";
-import { expand, meant } from "../src/digest.ts";
 import type { Spooled } from "../src/pull.ts";
+import { expand, meant } from "../src/write.ts";
 
 const article = (id: string, title: string, text = ""): Spooled => ({
   article: id, title, text, url: `https://news.example/${id}`, feed: "Example", site: "news.example",
@@ -74,12 +74,12 @@ test("an unsupported claim is only cut out, and only when that can be looked up"
   assert.equal(applyEdit("12人死亡，官员称。", source, cutOut("，官员称", near)), null, "a translation cannot be looked up");
 });
 
-test("the check sees the articles concerned, earlier reports and the quotations they lack", () => {
+test("the check sees the articles concerned, earlier reports and the quotations they lack", async () => {
   let input = "";
-  const { texts, corrections } = checkStatements(
-    [{ text: "The bridge is “safe”, opens “early” in May.", articles: ["a"] }, { text: "A ferry sank.", articles: ["b"] }], NEWS,
+  const corrections = await checkStatements(
+    [{ text: "The bridge is “safe”, opens “early” in May.", at: "a", articles: ["a"] }, { at: "b", text: "A ferry sank.", articles: ["b"] }], NEWS,
     [{ article: "z", date: "2026-01-01", title: "Bridge delayed", note: "It opens in June." }],
-    (_prompt, given) => {
+    async (_prompt, given) => {
       input = given;
       const near = "Bridge opens “early”";
       return { edits: [cutOut("is “safe”, ", near), cutOut(" in May", near), cutOut("early", near), cutOut("x", near, 9)] };
@@ -88,25 +88,23 @@ test("the check sees the articles concerned, earlier reports and the quotations 
   assert.deepEqual(lines[0], { reported: "2026-01-01", title: "Bridge delayed", note: "It opens in June." });
   assert.deepEqual(lines.filter((l) => "n" in l).map((l) => [l.title, l.published]), NEWS.slice(0, 2).map((x) => [x.title, x.published]));
   assert.deepEqual(lines[3], { i: 0, about: [0], statement: "The bridge is “safe”, opens “early” in May.", quotes_not_found: ["safe"] });
-  assert.deepEqual(texts, ["The bridge opens “early”.", "A ferry sank."]);
+  assert.deepEqual(corrections.map((x) => [x.at, x.after]), [["a", "The bridge opens “early”."]]);
   assert.deepEqual(corrections.map((c) => c.problems.map((p) => p.claim)), [["is “safe”, ", " in May"]]);
 });
 
-test("a wrong day is corrected from the publication time", () => {
-  const { texts } = checkStatements([{ text: "It opened on 3 January.", articles: ["a"] }], NEWS, [],
-    () => ({ edits: [replaced("3 January", "2026-01-02", "2 January")] }));
-  assert.deepEqual(texts, ["It opened on 2 January."]);
+test("a wrong day is corrected from the publication time", async () => {
+  const [found] = await checkStatements([{ at: "a", text: "It opened on 3 January.", articles: ["a"] }], NEWS, [],
+    async () => ({ edits: [replaced("3 January", "2026-01-02", "2 January")] }));
+  assert.equal(found!.after, "It opened on 2 January.");
 });
 
-test("a section's summary is compared with every article of the digest", () => {
+test("a note is about its article, a summary about every article of the digest", () => {
   const items = (article: string) => [{ article, note: "n" }];
-  const asked: number[][] = [];
-  checkDigest({
-    summary: "s", highlights: [], articles: Object.fromEntries(NEWS.slice(0, 2).map((a) => [a.article, a])),
+  const body = {
+    summary: "s", highlights: [{ article: "b", why: "w" }], articles: Object.fromEntries(NEWS.slice(0, 2).map((a) => [a.article, a])),
     sections: [{ title: "One", summary: "x", items: items("a") }, { title: "Two", summary: "y", items: items("b") }],
-  }, NEWS, [], (_prompt, input) => {
-    asked.push(...input.trim().split("\n").map((l) => JSON.parse(l)).filter((l) => "i" in l).map((l) => l.about));
-    return { edits: [] };
-  });
-  assert.deepEqual(asked, [[0], [1], [0, 1], [0, 1], [0, 1]]);
+  };
+  assert.deepEqual(statementsOf(body, "notes").map((s) => [s.at, s.articles]), [["why/0", ["b"]], ["note/0/0", ["a"]], ["note/1/0", ["b"]]]);
+  assert.deepEqual(statementsOf(body, "summaries").map((s) => [s.at, s.text, s.articles]),
+    [["summary", "s", ["a", "b"]], ["section/0", "x", ["a", "b"]], ["section/1", "y", ["a", "b"]]]);
 });

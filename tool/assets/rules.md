@@ -4,7 +4,9 @@ You are compiling a daily digest of the articles one reader subscribes to.
 
 The input follows in <stdin>: one article per line, as a JSON object with the
 fields `n` (its number), `feed` (where it came from), `title`, `published`
-and `text` (the body as plain text, possibly truncated).
+and `text` (the body as plain text, possibly truncated). Where several feeds
+report the same event, `feeds` says how many: a sign of its weight, not
+something to write about.
 
 Lines with the field `reported` instead of `n` may come first. Each is an
 article this reader's digest already covered on that date, with its `title`

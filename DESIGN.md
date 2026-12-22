@@ -2,12 +2,12 @@
 
 ## 1. Overview
 
-Every day, pull each person's subscribed articles from FreshRSS, have codex
-select, group and summarise them, store the result in a private git
-repository, and build a static website from it.
+Every day, pull each channel's articles from FreshRSS, have codex select, group
+and summarise them, store the result in a private git repository, and publish it
+as static files.
 
-This is the design written before the code. It describes what is planned, not
-what exists.
+This describes the program as it is, and why. Section 9.2 describes pages that
+are to be deleted, and section 11 what may come later.
 
 This directory is public. Every name, place, feed and host below is made up;
 the real ones live in the private deployment configuration only.
@@ -69,10 +69,16 @@ ai-digest/
     src/
       main.ts          subcommand dispatch
       pull.ts          fetch articles from FreshRSS
-      digest.ts        have codex digest the articles; fetch the weather
-      check.ts         have codex check the digest against the articles (5.7)
+      config.ts        the configuration, read and checked (6)
+      fields.ts        how a kind declares its fields
+      sources.ts       the kinds of source
+      digest.ts        run a channel's pipeline
+      graph.ts         run the steps, at the same time where they allow it (6.3)
+      work.ts          what steps pass on: articles, or a digest
+      steps.ts         the kinds of step: reported.ts, sift.ts, write.ts, check.ts (5.6, 5.7)
+      prompt.ts        what the steps' questions share
       codex.ts         start codex
-      markets.ts       fetch the exchange rates and quotes
+      collect.ts       what is saved each day: weather.ts and markets.ts (5.3)
       store.ts         the data repository's layout, read and written only here (5.1)
       archive.ts       write to the data repository and push
       indexer.ts       publish the digests as the contract says (9.1)
@@ -81,6 +87,7 @@ ai-digest/
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
+      sift.md, sift-schema.json    the same for sift (5.6)
       check.md, check-schema.json  the same for the check (5.7)
       known_hosts      GitHub's published SSH host key, for archive's push
     test/
@@ -110,7 +117,7 @@ ai-digest-data/
 - One tree per kind of data, each fact written once. They are joined by
   keys, never by copies: the **date** (every kind), the **person** (pulls
   and digests), the **article ID** (articles, pulls and digests; 5.5), the
-  **prompt hash** (a digest's `run.prompt_sha256` and `prompts/`), and a
+  **prompt hash** (`prompt_sha256` of a digest's steps and `prompts/`), and a
   quote's **symbol** or a rate's **base/quote** (markets).
 - Directories go by `year/month/day`, so no level grows large.
 - Only raw data. The published channels, archives and issues are derived by
@@ -132,12 +139,15 @@ ai-digest-data/
   "generated_at": "2026-09-27T07:30:12+02:00",
   "run": {
     "tool": "0.1.0",
-    "model": "example-model",
-    "reasoning_effort": "low",
-    "prompt_sha256": "3f2a…",
+    "pipeline": "daily",
+    "steps": [
+      {"id": "write", "use": "write", "model": "example-model", "reasoning_effort": "low",
+       "from": ["sift"], "status": "done", "seconds": 95, "prompt_sha256": "3f2a…",
+       "articles": 15}
+    ],
     "window": {"from": "2026-09-26T07:30:00+02:00", "to": "2026-09-27T07:30:00+02:00"}
   },
-  "stats": {"pulled": 214, "skipped": 12, "sent": 202, "selected": 15},
+  "stats": {"pulled": 1006, "skipped": 12, "sent": 200, "selected": 15},
   "summary": "A paragraph on the day.",
   "highlights": [
     {"article": "a91c0e5b7d2f", "why": "why it is worth reading"}
@@ -149,28 +159,28 @@ ai-digest-data/
       "items": [{"article": "a91c0e5b7d2f", "note": "a sentence or two"}]
     }
   ],
-  "checks": {
-    "notes": true,
-    "summaries": true,
-    "corrections": [
-      {"before": "12 died", "after": "10 died", "problems": [{"kind": "contradicted", "claim": "12"}]}
-    ]
-  }
+  "corrections": [
+    {"at": "note/0/0", "before": "12 died", "after": "10 died", "problems": [{"kind": "contradicted", "claim": "12"}]}
+  ]
 }
 ```
 
 - `version`: the format version. A format change increments it; readers
   handle each version, so old data is never rewritten.
-- `run`: program version, model, reasoning effort, prompt hash and the pull
-  window. When quality changes over some period, this shows why.
-- `prompt_sha256`: the hash of the full prompt actually sent for this person
-  (shared plus personal). The prompt itself is stored as
-  `prompts/<sha256>.md`, once per distinct text.
+- `user`: the channel's id.
+- `run`: program version, the pipeline's steps as they ran and the pull window.
+  When quality changes over some period, this shows why. Digests made before
+  pipelines have `model` and `prompt_sha256` here instead.
+- `prompt_sha256` of a step: the hash of the whole prompt it sent. The prompt
+  itself is stored as `prompts/<sha256>.md`, once per distinct text.
+- `seconds` of a step leave out the time it waited for its turn.
+- `stats.sent`: how many articles the step that wrote the digest read.
 - Articles appear by ID only; their metadata is in that day's `articles/`
   file. The spool's copy carries an `articles` map of only the selected ones;
   `index` joins them again for the published issue (9.1).
-- `checks`: what the check against the articles did (5.7); digests made before
-  it have none.
+- `corrections`: what later steps changed (5.7), each with the text's place, `at`:
+  `summary`, `why/<n>`, `section/<n>` or `note/<section>/<n>`, counted from 0. The
+  texts above already have them.
 - Article IDs: 5.5.
 
 ### 5.3 Weather and markets: `weather/` and `markets/`
@@ -248,11 +258,13 @@ including those skipped or not selected:
 
 ```json
 {"article": "a91c0e5b7d2f", "status": "selected"}
+{"article": "b7720f13ce08", "status": "dropped", "by": ["sift"], "same_as": "a91c0e5b7d2f"}
 ```
 
-- `status`: `selected` (in the digest), `dropped` (sent to codex and not
-  chosen, or not sent because a recent digest had it, 5.6), or `skipped`
-  (removed by `skip_feeds`, never sent).
+- `status`: `selected` (in the digest), `dropped` (left out by a step), or
+  `skipped` (removed by `skip_feeds`, never sent).
+- `by`: the steps that left a dropped article out, by id; `same_as`: the article
+  it repeats, when `sift` said so. Lines from before pipelines have neither.
 - An article two people pulled is one line in `articles/`, and one line in
   each person's pull list.
 - No article bodies. They are other sites' content, which raises copyright
@@ -287,9 +299,26 @@ constrained by `schema.json`. `digest` replaces the numbers with article IDs
 afterwards and writes 5.2. IDs are used only on our side. Codex runs without its
 shell tool: all it needs is in the input.
 
-So that consecutive days do not repeat the same news, `digest` reads the
-person's digests of the `digest.recent_days` calendar days before today (3 by
-default, 0 for none) from the data repository. Nothing more is stored for it.
+**Sifting.** `sift` first shows codex every article's title, feed, length and
+opening, and codex names the ones to keep; `write` then reads only those in full.
+Reading a thousand articles at once spreads the model's attention thin, and most
+of them are plainly not for this reader.
+
+- What is left out here is lost, so `sift.md` has it keep an article in doubt, and
+  keep candidates for every section. A number and a title that disagree keep both
+  articles.
+- Reports of the same fact become one event: one or two are kept, the others are
+  recorded as repeats. `write` is told how many feeds reported it. A new step in a
+  story is an event of its own.
+- Whether today's article only repeats an earlier digest is not decided here: that
+  takes the full text.
+- An answer that keeps less than half of `keep` counts as a failure, and after a
+  failure `write` reads everything.
+
+**Repeats of earlier days.** So that consecutive days do not repeat the same
+news, `drop-reported` reads the channel's digests of the `days` calendar days
+before today (3 by default) from the data repository. Nothing more is stored for
+it.
 
 - An article one of them selected is not sent again, by article ID, and does
   not count in `stats.sent`. An update under the same link is therefore not
@@ -301,12 +330,12 @@ default, 0 for none) from the data repository. Nothing more is stored for it.
   there is a substantial new development.
 - `digest` logs how many articles it compares with. It stays 0 when the data
   repository is not mounted, which is not an error.
-- After a gap longer than `recent_days`, there is nothing to compare with.
+- After a gap longer than `days`, there is nothing to compare with.
 - A recent digest that cannot be read is logged and left out of the comparison.
 - Today's own digest is not among them: a same-day re-run replaces it and
   must be free to select the same articles.
 - When nothing new is left, there is no digest that day, as with no articles.
-  When codex selects nothing, `digest` fails as before. Either way the next
+  When codex selects nothing, `digest` fails. Either way the next
   window still starts where the last digest ended (8.2).
 
 ### 5.7 Checking what codex wrote
@@ -336,15 +365,16 @@ with edits: the words that are contradicted or unsupported, and the evidence.
 
 Any other edit changes nothing. Codex often calls a faithful translation
 unsupported, so what is invented about an article in another script is only
-corrected when the article contradicts it. Every change is kept in `checks` (5.2),
-to judge whether the check is worth its cost.
+corrected when the article contradicts it. Every change is kept in `corrections`
+(5.2), to judge whether the check is worth its cost.
 
 - The digest is saved before it is checked, and replaced after, so a run stopped
   in between keeps it.
-- When a check fails, that part of the digest stays as written and `checks` says
-  so. Codex now and then answers nothing until it is stopped, so each of the
-  two has its own, shorter limit, `codex.check_timeout`.
-- Only the text codex was given counts, cut at `pull.max_chars`. What an article
+- When a check fails, that part of the digest stays as written and the step's
+  status in `run.steps` says so. Codex now and then answers nothing until it is
+  stopped, so each of the two can name a model with a shorter `timeout`.
+- Only the text codex was given counts, cut at the source's
+  `max_chars`. What an article
   itself gets wrong, or an article wrongly not selected, is not found.
 
 ### 5.8 Querying
@@ -372,81 +402,48 @@ GROUP BY 1 ORDER BY pulled DESC;
 ## 6. Configuration
 
 The deployment renders one directory and bind-mounts it read-only at
-`/config`:
+`/config`: `config.json`, whose fields the [README](README.md#configuration)
+lists, and `prompts/`.
 
-```
-/config/
-  config.json          people, sections, skipped feeds, weather, model
-  prompts/
-    shared.md          everyone's preferences
-    alice.md           alice's additions, optional
-```
+**One file, several calls.** A day's run is `pull` and `digest` for each channel,
+then `archive` and `index`, each in its own container with its own mounts and
+secrets. So:
 
-`config.json`:
+- Every call reads the whole file and checks it the same way. A mistake stops
+  the first call, before anything is fetched or asked.
+- The file does not say which call does what. That follows from the kind: a
+  source is read by `pull`, the only call with the source's password; steps run
+  in `digest`, the only one with the codex login.
+- What only one call can check, it checks at its start: `digest` the prompts,
+  `pull` the password. `config` checks the prompts too.
+- The list of channels is only here. A script asks `channels` for it.
+- The file can change between two calls. `pull` leaves a hash of its source's
+  settings in `<channel>.window.json`, and `digest` logs when they differ. A
+  changed pipeline is no conflict: `digest` can be run again without `pull`.
+- What is collected for all channels is fetched by the day's first `digest`; a
+  later one finds it in the spool or the data repository.
 
-```json
-{
-  "version": 1,
-  "timezone": "Europe/Berlin",
-  "freshrss": {"url": "http://freshrss:80"},
-  "codex": {"model": "example-model", "reasoning_effort": "low", "timeout": 1800, "check_timeout": 300},
-  "pull": {"since": "24h", "max_chars": 4000, "unread_only": false},
-  "digest": {"recent_days": 3},
-  "users": {
-    "alice": {
-      "sections": ["Local", "World", "Technology", "Other"],
-      "skip_feeds": ["example.net"]
-    },
-    "bob": {}
-  },
-  "weather": [
-    {"name": "Springfield", "latitude": 48.1, "longitude": 11.6}
-  ],
-  "links": [
-    {"title": "Rates", "items": [{"name": "AAA/BBB", "url": "https://example.com/rates/aaa-bbb"}]},
-    {"title": "Markets", "items": [{"name": "Example Index", "url": "https://example.com/quote/xyz"}]}
-  ],
-  "clocks": [{"name": "Here", "timezone": "Europe/Berlin"}, {"name": "East", "timezone": "Asia/Tokyo"}],
-  "holidays": [{"name": "Example", "country": "AU", "region": "AU-NSW"}],
-  "markets": {
-    "rates": [{"base": "EUR", "quote": "USD"}],
-    "quotes": [{"name": "Example Index", "symbol": "^XYZ"}]
-  },
-  "data": {"remote": "git@github.com:<owner>/ai-digest-data.git", "branch": "main"}
-}
-```
+**The mechanism knows no feature.** `fields.ts` reads fields, `config.ts` the
+file. What a kind needs is declared where the kind is, and listed once: `SOURCES`
+in `sources.ts`, `STEPS` in `steps.ts`, `COLLECTORS` in `collect.ts`. A new kind is
+one file and one entry.
 
-- `links`: groups of links shown as cards on the dashboard, such as public
-  pages to look up exchange rates or quotes. Only `http` and `https` links are
-  accepted. The image has none of its own. Nothing publishes them now.
-- `clocks`: clocks on the dashboard, a name and an IANA time zone
-  each.
-- `holidays`: whose public holidays the calendar card lists, by ISO 3166
-  country code, optionally with a subdivision (`AU-NSW`) for its regional
-  ones. The browser fetches them from Nager.Date.
-- `markets`: exchange rates by ISO 4217 code and quotes by Yahoo Finance
-  symbol, shown with their value, the day's change and a month's trend (5.3).
-- The first place in `weather` is "here": the dashboard shows its next 24
-  hours, sunrise and sunset, UV and air quality, fetched by the browser from
-  Open-Meteo; the other places get one row each.
-- Each person's `sections` and `skip_feeds` are optional, with the
-  same meaning as in the first version.
-- A person may also have their own `weather`, `links`, `clocks`, `holidays`
-  and `markets`, in the same form as the shared ones; each part left out is
-  the shared one. The index carries every person's resolved dashboard in
-  `dashboards`. The day's weather and markets files hold everyone's
-  places, rates and quotes, fetched once; the page keeps the person's. A run
-  that finds one missing from the day's file fetches the file again.
-- The order of the keys in `users` is the default order of people on the
-  website.
-- Single runs can override individual values through environment variables
-  (`AI_DIGEST_MODEL` and so on), for debugging.
-- The program validates the configuration at start-up and exits on an
-  unknown key or a wrong type, instead of ignoring it.
+**References** are names: the `name` of a channel's source, `pipeline` and
+`model`. Each is a `reference` field, resolved against the names the file
+defines. A step's `from` names steps of its own pipeline (6.3).
+
+**Order** counts in lists, such as steps and channels, and not among names: the
+tool that renders the file may sort those.
+
+**Not in the file:** secrets, which are mounted files; and the image's version,
+host paths, the schedule and the address `notify` posts to, which are needed
+before a container starts or may hold a token. There are no conditions, loops
+or inheritance: new behaviour is a new kind of step. A step's rules and the form
+of its answer stay in the image, since code verifies them.
 
 ### 6.1 Prompts
 
-The prompt sent for a person is three parts joined in this order:
+The prompt sent for a channel is three parts joined in this order:
 
 1. `rules.md`, in the image: the output rules. What `summary`, `groups`,
    `highlights`, `ref`, `note` and `why` mean; use only the article numbers
@@ -455,22 +452,23 @@ The prompt sent for a person is three parts joined in this order:
    files or network. It changes only together with `schema.json` and the code
    that reads the answer, in the same release, so the three never drift. It
    is generic and says nothing about who uses the image.
-2. `prompts/shared.md`, mounted: what everyone cares about -- which regions
-   and topics come first, what to leave out, the language to write in.
-3. `prompts/<user>.md`, mounted, optional: that person's additions.
+2. The first file of the channel's `instructions`, mounted: which regions and
+   topics come first, what to leave out, the language to write in. Channels may
+   share it.
+3. The files after it, then the step's: additions.
 
-When the person has fixed `sections`, a rule listing them is generated from
+When the channel has fixed `sections`, a rule listing them is generated from
 the configuration and placed right after `rules.md`, before part 2.
 
 Parts 2 and 3 are the deployment's own, in the private configuration, and
 never in this repository: a prompt says a great deal about who uses it and
-where they live. Part 3 wins over part 2 where they disagree. Neither can
+where they live. A later file wins where they disagree. Neither can
 change the output format: `rules.md` says so, and the schema enforces it
 regardless.
 
 The prompts are read from the mount at every run, so editing them needs no
 new image and no restart. `digest` refuses to start, without calling codex,
-when `prompts/shared.md` is missing or empty.
+when a file it needs is missing or empty.
 
 ### 6.2 Secrets
 
@@ -478,9 +476,69 @@ The configuration holds no secrets. Each secret is a separate mounted file:
 
 | Secret | Mounted at | Used by |
 |---|---|---|
-| FreshRSS password, one file per person | `/secrets/freshrss/<user>` | pull |
+| FreshRSS password, one file per account | `/secrets/freshrss/<account>` | pull |
 | codex login, `auth.json` | `/codex` | digest |
 | Deploy key for the data repository | `/secrets/deploy_key` | archive |
+
+### 6.3 Pipelines
+
+A pipeline is a directed graph without cycles. Its nodes are steps, and `from`
+gives the edges. A step may take only from steps listed before it, so the list
+is in an order that works, no cycle can be written, and nothing has to be sorted.
+
+```
+pulled ─ reported ─ sift ─ write ─┬─ check-notes ─────┬─ the digest
+                                  └─ check-summaries ─┘
+```
+
+**What flows** (`work.ts`) is one of two values, never changed once made:
+
+| Value | Holds |
+|---|---|
+| `articles` | the articles left, each with the number of feeds that report its event, and what recent digests reported |
+| `digest` | the articles it was written from, the text as written, and the corrections since |
+
+The written text and its corrections stay apart. That is what lets two steps
+revise one digest at the same time: each returns the digest with its own
+corrections, and putting them together is a union. A text has a place, such as
+`note/0/3`, and the digest that is saved is the written one with the last
+correction of each place.
+
+**What a step declares** (`StepKind` in `steps.ts`): the value it takes and the one
+it gives, its settings, whether it is `optional`, and `run`, which returns the new
+value and the articles it left out.
+
+**Rules**
+
+- A step starts when everything it takes from is there. At most `parallel`
+  questions to codex are open at once, over all steps.
+- **Several inputs become one.** Articles: each once, in the order pulled, with
+  the higher number of feeds. Digests: the corrections of all; where two changed
+  the same text, the step named first wins.
+- **Failure.** An optional step that fails passes on what it got. One that is not
+  ends the run with no new digest.
+- **No articles left**: no later step runs, and there is no digest that day.
+- **Switched off**: whoever takes from the step takes from what it would have.
+- The digest is what the steps nobody takes from give, put together. It is saved
+  when it is written and again at the end.
+
+**Checked when the file is read:** names in `from` exist and come earlier; a step
+gets the kind of value it takes; exactly one step writes the digest; no articles
+are made that nobody takes.
+
+**Recorded:** `run.steps` of a digest (5.2) has each step with its settings, its
+model's, its status, seconds and articles left; `pulls/` (5.4) has which steps
+left an article out.
+
+**Why not a library.** The order comes from the file and the waiting from
+promises, which leaves `graph.ts` about a hundred lines. The work is in the rules
+above, and those are ours. A workflow engine is the better choice once runs must
+resume halfway, wait for days or be retried.
+
+**Not done: several `write` steps**, such as one for each section. One event could
+then appear in two sections, and nobody would see the whole to write the summary.
+It needs a step that takes several digests and settles both; the values stay as
+they are.
 
 ## 7. Image
 
@@ -538,8 +596,10 @@ mounts and network it needs:
 
 | Command | Does | Network | Mounts |
 |---|---|---|---|
-| `pull --user U` | fetch articles, mark `skip_feeds`, write JSON Lines | internal (to FreshRSS) | config, U's FreshRSS password, data clone (read-only, for the window) |
-| `digest --user U` | ask codex, fetch the weather, write the digest | internet | config, codex login, data clone (read-only, for the day's weather and markets and the recent digests) |
+| `channels` | list the channels | none | config |
+| `config` | check the configuration and the prompts, print it | none | config |
+| `pull --channel C` | fetch articles, mark `skip_feeds`, write JSON Lines | internal (to FreshRSS) | config, C's FreshRSS password, data clone (read-only, for the window) |
+| `digest --channel C` | run the pipeline, collect the weather and markets | internet | config, codex login, data clone (read-only, for the day's weather and markets and the recent digests) |
 | `archive` | write to the data repository, commit, push | internet (to GitHub) | config, data clone, deploy key |
 | `index` | publish the digests as the news data contract says | none | data clone (read-only), web root |
 | `publish-web` | copy `/app/web` into the web root | none | web root |
@@ -553,24 +613,24 @@ inspected when something goes wrong.
 `run`, started by a timer or by hand:
 
 ```
-for each person:
+for each of `channels`:
   pull    → spool/U.articles.jsonl, spool/U.window.json
   digest  → spool/U.json, spool/U.pulled.jsonl, spool/prompts/<sha256>.md, spool/weather.json,
             spool/markets.json
-            (no articles, or none selected: no U.json, this person stops here today)
+            (no articles, or none selected: no U.json, this channel stops here today)
 then once:
   archive → move the spool files into the data repository, one commit, push
   index   → publish the news data (9.1)
   notify  → optionally, tell a reader such as n8n (a failure is not the run's)
 ```
 
-- One person failing does not stop the others.
+- One channel failing does not stop the others.
 - `archive` makes one commit per run, with a message such as
   `2026-09-27: alice 15, bob 12`. Nothing changed means no commit, and so
   does a run with no digest at all: its weather and markets stay in the
   spool for a later run that day.
 - A digest left in the spool by an earlier run is archived under its own date.
-- When codex fails, the end of its output goes to `spool/U.codex-failure.txt`,
+- When codex fails, the end of its output goes to `spool/U.<step>.codex-failure.txt`,
   never to the log: it can repeat article text. U's next `digest` removes it.
 - When the push is rejected because the remote has commits the clone lacks
   (another host, an edit on GitHub), `archive` fetches, rebases onto them and
@@ -602,7 +662,7 @@ not guarantee:
 - A timer's randomised delay, or a catch-up run after the host wakes, shifts
   the start by minutes or hours.
 
-So the window starts where this person's previous digest ended
+So the window starts where this channel's previous digest ended
 (`run.window.to`) and ends now; with no previous digest, `since` applies. A
 cap (for example seven days) keeps a long outage from sending codex a month of
 articles at once; when it cuts the window, `pull` logs the time left unread. A same-day re-run reuses that day's `window.from`, so it
@@ -614,7 +674,7 @@ each digest, so gaps can be checked.
 ### 9.1 Website data, generated by `index`
 
 The format is the news data contract, [`contract/`](contract/README.md): one
-channel per person, one issue per digest, one archive per month. This section
+channel per configured channel, one issue per digest, one archive per month. This section
 says only how `index` derives it.
 
 ```
@@ -627,7 +687,7 @@ says only how `index` derives it.
 
 | Contract | From |
 |---|---|
-| Channel `id` and `title` | the person's name; configured people first, in their order, then anyone else with a digest |
+| Channel `id` and `title` | the configuration's, in its order; then any other with a digest, by id |
 | Issue `id` and `date` | the digest's date |
 | `headline` | the title of the first highlight |
 | Story | one article, under its article ID (5.5); its `summary` is the first note on it |

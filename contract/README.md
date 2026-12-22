@@ -17,7 +17,7 @@ rules below; `tool/test/tool.test.ts` does the same for what `index` writes.
 
 ## Model
 
-- A **channel** is a series of issues: today one per person.
+- A **channel** is a series of issues: one per channel the configuration lists.
 - An **issue** is one edition of a channel, complete in one file.
 - An **archive** lists the issues of a channel over some period: today a month.
 - A **story** is one thing that happened. It holds the **articles** that

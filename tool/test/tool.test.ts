@@ -10,7 +10,8 @@ import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Article, Digest, NewsChannel, NewsIndex, NewsIssue, PulledArticle } from "../../shared/types.ts";
 import * as archive from "../src/archive.ts";
-import { Failure, articleId, loadConfig, writeJson, zoned } from "../src/common.ts";
+import { Failure, articleId, writeJson, zoned } from "../src/common.ts";
+import { loadConfig } from "../src/config.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
 import * as notify from "../src/notify.ts";
@@ -26,9 +27,10 @@ const schema = JSON.parse(fs.readFileSync(args[args.indexOf("--output-schema") +
 if (args[args.indexOf("--disable") + 1] !== "shell_tool") { process.stderr.write("codex has a shell\\n"); process.exit(1); }
 const input = fs.readFileSync(0, "utf8");
 process.stdout.write("echoed input: " + input);
+if (process.env.FAKE_HELPER) require("node:child_process").spawn("sleep", ["20"], { stdio: "inherit" }).unref();
 if (schema.properties.edits) {
   if (process.env.FAKE_CHECK_ANSWER) { fs.writeFileSync(out, process.env.FAKE_CHECK_ANSWER); process.exit(0); }
-  if (process.env.FAKE_CHECK_SAVED) fs.copyFileSync(process.env.FAKE_CHECK_SAVED, process.env.FAKE_CHECK_SAVED + ".during");
+  if (process.env.FAKE_CHECK_SAVED && !fs.existsSync(process.env.FAKE_CHECK_SAVED + ".during")) fs.copyFileSync(process.env.FAKE_CHECK_SAVED, process.env.FAKE_CHECK_SAVED + ".during");
   if (process.env.FAKE_CHECK_HANG) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);
   if (process.env.FAKE_CHECK_FAIL) { process.stderr.write("check broke\\n"); process.exit(1); }
   const about = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => "i" in l);
@@ -36,6 +38,14 @@ if (schema.properties.edits) {
   fs.writeFileSync(out, JSON.stringify({ edits: wrong.map((l) => ({
     i: l.i, kind: "contradicted", claim: "n", quote: process.env.FAKE_CHECK, replacement: "right",
   })) }));
+  process.exit(0);
+}
+if (schema.properties.events) {
+  if (process.env.FAKE_SIFT_FAIL) process.exit(1);
+  if (process.env.FAKE_SIFT_ANSWER) { fs.writeFileSync(out, process.env.FAKE_SIFT_ANSWER); process.exit(0); }
+  const all = input.split("\\n").filter(Boolean).map((l) => JSON.parse(l)), ref = (l) => ({ ref: l.n, title: l.title });
+  // Keeps all but the last, which the first repeats, and never mentions the one before it.
+  fs.writeFileSync(out, JSON.stringify({ events: all.slice(0, -2).map((l, i) => ({ keep: [ref(l)], same: i ? [] : [ref(all.at(-1))] })) }));
   process.exit(0);
 }
 if (process.env.FAKE_CODEX_FAIL) { process.stderr.write("codex broke\\n"); process.exit(1); }
@@ -47,11 +57,29 @@ fs.writeFileSync(out, JSON.stringify({
 }));
 `;
 
+const channel = (id: string, more: object = {}) =>
+  ({ id, source: { name: "rss", account: id }, pipeline: "daily", instructions: ["shared.md"], ...more });
+
 const CONFIG = {
+  version: 1,
   timezone: "UTC",
-  freshrss: { url: "http://freshrss.invalid" },
-  users: { alice: { sections: ["World", "Other"], skip_feeds: ["skip.example"] }, bob: {} },
+  models: { main: {}, checker: { timeout: 300 } },
+  sources: { rss: { use: "freshrss", url: "http://freshrss.invalid" } },
+  pipelines: {
+    daily: [
+      { id: "reported", use: "drop-reported", days: 3 },
+      { id: "write", use: "write", model: "main" },
+      { id: "check-notes", use: "check", from: ["write"], model: "checker", target: "notes" },
+      { id: "check-summaries", use: "check", from: ["write"], model: "checker", target: "summaries" },
+    ],
+  },
+  channels: [
+    channel("alice", { source: { name: "rss", account: "alice", skip_feeds: ["skip.example"] }, sections: ["World", "Other"] }),
+    channel("bob"),
+  ],
 };
+/** Writes CONFIG with `change` made to it as the configuration. */
+const configure = (change: object) => fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, ...change }));
 
 const item = (n: number, host = "news.example"): pull.Item => ({
   title: `Story ${n}`,
@@ -119,7 +147,7 @@ test("zoned times carry the zone's offset", () => {
 });
 
 test("configuration rejects unknown keys", () => {
-  fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, extra: 1 }));
+  configure({ extra: 1 });
   assert.throws(() => loadConfig(), Failure);
 });
 
@@ -175,7 +203,7 @@ test("codex's output never reaches the log; a failure keeps it in the spool", as
   await pull.run(loadConfig(), "bob", source([item(2)]));
   const failed = await stderrOf(() => digest.run(loadConfig(), "bob"));
   assert.doesNotMatch(failed, /codex broke|echoed input|Body 2/);
-  assert.match(fs.readFileSync(dir("spool/bob.codex-failure.txt"), "utf8"), /codex broke/);
+  assert.match(fs.readFileSync(dir("spool/bob.write.codex-failure.txt"), "utf8"), /codex broke/);
   assert.ok(!fs.existsSync(dir("spool/bob.json")));
 });
 
@@ -191,7 +219,7 @@ test("a daily run: pull, digest, archive, index", async () => {
     .map((l) => JSON.parse(l) as PulledArticle & { text?: string });
   assert.deepEqual(pulled.map((p) => p.status), ["selected", "selected", "skipped"]);
   assert.equal(pulled[0]!.text, undefined);
-  const prompt = fs.readFileSync(dir(`spool/prompts/${d.run.prompt_sha256}.md`), "utf8");
+  const prompt = fs.readFileSync(dir(`spool/prompts/${d.run.steps!.find((s) => s.id === "write")!.prompt_sha256}.md`), "utf8");
   assert.ok(prompt.indexOf("Output rules") < prompt.indexOf("- World"));
   assert.ok(prompt.indexOf("- World") < prompt.indexOf("Prefer local news."));
 
@@ -245,7 +273,7 @@ test("an article reported on a recent day is not sent again; codex is told of it
   // A failure keeps what the fake codex echoed, its input, in the spool.
   process.env.FAKE_CODEX_FAIL = "1";
   await assert.rejects(digest.run(loadConfig(), "alice"), Failure);
-  const input = fs.readFileSync(dir("spool/alice.codex-failure.txt"), "utf8");
+  const input = fs.readFileSync(dir("spool/alice.write.codex-failure.txt"), "utf8");
   assert.ok(input.includes(JSON.stringify({ reported: date, title: "Story 1", note: "n" })));
   assert.doesNotMatch(input, /Body 1/);
   delete process.env.FAKE_CODEX_FAIL;
@@ -282,11 +310,6 @@ test("a damaged recent digest does not stop today's", async () => {
   assert.equal(read<Digest>(dir("spool/alice.json")).stats.selected, 1);
 });
 
-test("configuration rejects a negative number of recent days", () => {
-  fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, digest: { recent_days: -1 } }));
-  assert.throws(() => loadConfig(), /recent_days/);
-});
-
 test("archive keeps a leftover run under its own date", async () => {
   const config = loadConfig();
   await pull.run(config, "alice", source([item(1)]));
@@ -312,6 +335,8 @@ test("archive dates a run with no digest by its pull", async () => {
   assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "bob.jsonl")));
 });
 
+const statusOf = (d: Digest) => d.run.steps!.map((s) => s.status);
+
 test("a note the articles contradict is corrected, and the digest says so", async () => {
   await pull.run(loadConfig(), "alice", source([item(1), item(2)]));
   process.env.FAKE_CHECK = "body 1";
@@ -319,21 +344,22 @@ test("a note the articles contradict is corrected, and the digest says so", asyn
   const d = read<Digest>(dir("spool/alice.json"));
   assert.deepEqual(d.sections[0]!.items.map((i) => i.note), ["right", "n"], "only story 1 has the quote");
   assert.equal(d.highlights[0]!.why, "w");
-  assert.deepEqual(d.checks, {
-    notes: true, summaries: true,
-    corrections: [{ before: "n", after: "right", problems: [{ kind: "contradicted", claim: "n" }] }],
-  });
+  assert.deepEqual(statusOf(d), ["done", "done", "done", "done"]);
+  assert.deepEqual(d.corrections, [{ at: "note/0/0", before: "n", after: "right", problems: [{ kind: "contradicted", claim: "n" }] }]);
 });
 
 test("a digest is kept as written when codex fails to check it", async () => {
   await pull.run(loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_CHECK_FAIL = "1";
   const text = await stderrOf(() => digest.run(loadConfig(), "alice"));
-  assert.match(text, /notes not checked/);
+  assert.match(text, /check-notes failed, going on without it/);
   assert.doesNotMatch(text, /check broke|Body 1/);
   const d = read<Digest>(dir("spool/alice.json"));
   assert.equal(d.sections[0]!.items[0]!.note, "n");
-  assert.deepEqual(d.checks, { notes: false, summaries: false, corrections: [] });
+  assert.deepEqual(statusOf(d), ["done", "done", "failed", "failed"]);
+  assert.deepEqual(d.corrections, []);
+  assert.deepEqual(fs.readdirSync(dir("spool")).filter((f) => f.includes("failure")).sort(),
+    ["alice.check-notes.codex-failure.txt", "alice.check-summaries.codex-failure.txt"], "each step keeps its own");
 });
 
 test("an answer to the check without the form asked for does not cost the digest", async () => {
@@ -341,7 +367,7 @@ test("an answer to the check without the form asked for does not cost the digest
     await pull.run(loadConfig(), "alice", source([item(1)]));
     process.env.FAKE_CHECK_ANSWER = answer;
     await digest.run(loadConfig(), "alice");
-    assert.deepEqual(read<Digest>(dir("spool/alice.json")).checks, { notes: false, summaries: false, corrections: [] }, answer);
+    assert.deepEqual(statusOf(read<Digest>(dir("spool/alice.json"))).slice(2), ["failed", "failed"], answer);
   }
 });
 
@@ -351,23 +377,98 @@ test("the digest is in the spool before it is checked", async () => {
   await digest.run(loadConfig(), "alice");
   const during = read<Digest>(dir("spool/alice.json.during"));
   assert.equal(during.sections[0]!.items[0]!.note, "n");
-  assert.equal(during.checks!.notes, false);
-  assert.equal(read<Digest>(dir("spool/alice.json")).checks!.notes, true);
+  assert.equal(during.run.steps!.length, 2);
+  assert.equal(read<Digest>(dir("spool/alice.json")).run.steps!.length, 4);
 });
 
 test("a check that hangs ends at its own limit", async () => {
-  fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, codex: { check_timeout: 1 } }));
+  configure({ models: { main: {}, checker: { timeout: 1 } } });
   await pull.run(loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_CHECK_HANG = "1";
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /summaries not checked: codex did not finish in 1 seconds/);
-  assert.equal(read<Digest>(dir("spool/alice.json")).checks!.notes, false);
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /check-summaries failed, going on without it: codex did not finish in 1 seconds/);
+  assert.deepEqual(statusOf(read<Digest>(dir("spool/alice.json"))).slice(2), ["failed", "failed"]);
+});
+
+test("a digest records its pipeline: each step, its model and what was left", async () => {
+  configure({ models: { main: { model: "example-model", reasoning_effort: "low" }, checker: {} } });
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await digest.run(loadConfig(), "alice");
+  const { run } = read<Digest>(dir("spool/alice.json"));
+  assert.equal(run.pipeline, "daily");
+  assert.deepEqual(run.steps!.map(({ seconds: _s, prompt_sha256: _p, ...s }) => s)[1],
+    { id: "write", use: "write", from: ["reported"], select: null, instructions: [], model: "example-model", reasoning_effort: "low", timeout: 900, status: "done", articles: 1 });
+  assert.deepEqual(run.steps!.map((s) => s.id), ["reported", "write", "check-notes", "check-summaries"]);
+  const prompts = run.steps!.map((s) => s.prompt_sha256 && fs.readFileSync(dir(`spool/prompts/${s.prompt_sha256}.md`), "utf8").split("\n")[0]);
+  assert.deepEqual(prompts, [undefined, "# Output rules", ...Array(2).fill("# Checking a digest against its articles")]);
+});
+
+test("a pipeline runs only the steps switched on, and digest sees the change without another pull", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  configure({ pipelines: { daily: CONFIG.pipelines.daily.map((s) => ({ ...s, enabled: s.use === "write" })) } });
+  const text = await stderrOf(() => digest.run(loadConfig(), "alice"));
+  assert.doesNotMatch(text, /to compare with|changed after pull/);
+  assert.deepEqual(read<Digest>(dir("spool/alice.json")).run.steps!.map((s) => s.id), ["write"]);
+});
+
+const sifting = { pipelines: { daily: [
+  { id: "reported", use: "drop-reported" }, { id: "sift", use: "sift", model: "main", keep: 2 }, { id: "write", use: "write", model: "main" },
+] } };
+
+test("sift keeps some of the articles, and the record says which step left out the others", async () => {
+  configure(sifting);
+  await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+  await digest.run(loadConfig(), "alice");
+  const d = read<Digest>(dir("spool/alice.json"));
+  assert.deepEqual(d.stats, { pulled: 4, skipped: 0, sent: 2, selected: 2 });
+  assert.deepEqual(d.run.steps!.map((s) => [s.id, s.articles]), [["reported", 4], ["sift", 2], ["write", 2]]);
+  archive.run(loadConfig(), false);
+  const rows = fs.readFileSync(inRepo("pulls", d.date, "alice.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map(({ article: _a, ...r }) => r),
+    [{ status: "selected" }, { status: "selected" }, { status: "dropped", by: ["sift"] }, { status: "dropped", by: ["sift"], same_as: rows[0].article }]);
+  assert.ok(!/same_as|"by"/.test(fs.readFileSync(inRepo("articles", d.date.slice(0, 7), `${d.date.slice(8)}.jsonl`), "utf8")));
+});
+
+test("when sift fails, everything goes on to write", async () => {
+  configure(sifting);
+  await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+  process.env.FAKE_SIFT_FAIL = "1";
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /sift failed, going on without it/);
+  assert.equal(read<Digest>(dir("spool/alice.json")).stats.sent, 4);
+});
+
+test("an answer to sift without the form asked for sends everything on to write", async () => {
+  configure(sifting);
+  const title = "Story 1";
+  for (const answer of ["null", "{}", '{"events":[null]}', `{"events":[{"keep":[{"ref":0,"title":"${title}"}]}]}`, '{"events":[{"keep":[{"ref":0,"title":null}],"same":[]}]}']) {
+    await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+    process.env.FAKE_SIFT_ANSWER = answer;
+    await digest.run(loadConfig(), "alice");
+    const d = read<Digest>(dir("spool/alice.json"));
+    assert.deepEqual([statusOf(d), d.stats.sent], [["done", "failed", "done"], 4], answer);
+  }
+});
+
+test("a helper of codex that outlives it does not hold up the digest", async () => {
+  configure({ pipelines: { daily: [{ id: "write", use: "write", model: "main" }] } });
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  process.env.FAKE_HELPER = "1";
+  const began = Date.now();
+  await digest.run(loadConfig(), "alice");
+  assert.ok(Date.now() - began < 10_000);
+  assert.equal(read<Digest>(dir("spool/alice.json")).stats.selected, 1);
+});
+
+test("digest says so when the source was changed after pull, an earlier call", async () => {
+  await pull.run(loadConfig(), "alice", source([item(1)]));
+  configure({ channels: [channel("alice", { source: { name: "rss", account: "alice", skip_feeds: ["other.example"] } })] });
+  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /alice: its source was changed after pull/);
 });
 
 test("codex missing leaves no failure file", async () => {
   await pull.run(loadConfig(), "alice", source([item(1)]));
   process.env.PATH = dir("empty");
   await assert.rejects(digest.run(loadConfig(), "alice"), /codex not found/);
-  assert.ok(!fs.existsSync(dir("spool/alice.codex-failure.txt")));
+  assert.ok(!fs.readdirSync(dir("spool")).some((f) => f.endsWith(".codex-failure.txt")));
 });
 
 test("notify refuses a URL with credentials without repeating it", async () => {

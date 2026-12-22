@@ -26,11 +26,28 @@ export type PullStatus = "selected" | "dropped" | "skipped";
 export interface PullRow {
   article: string;
   status: PullStatus;
+  /** The steps that left a dropped article out. */
+  by?: string[];
+  /** The article it repeats. */
+  same_as?: string;
 }
 
 /** A pulled article with its status, as digest leaves it in the spool. */
-export interface PulledArticle extends ArticleRow {
-  status: PullStatus;
+export interface PulledArticle extends ArticleRow, PullRow {}
+
+/** What a step of a pipeline did, with the settings it and its model had. */
+export interface StepRun extends Record<string, unknown> {
+  id: string;
+  use: string;
+  from: string[];
+  /** After `failed`, what the step had got went on unchanged. */
+  status: "done" | "failed";
+  /** Without the time it waited for its turn. */
+  seconds: number;
+  /** What it asked codex, in `prompts/`; none when it asked nothing. */
+  prompt_sha256?: string;
+  /** How many articles its result has. */
+  articles: number;
 }
 
 export interface Window {
@@ -49,9 +66,9 @@ export interface Digest {
   /** Empty for digests imported from the first version. */
   run: {
     tool?: string;
-    model?: string | null;
-    reasoning_effort?: string | null;
-    prompt_sha256?: string;
+    /** The pipeline's name, and what its steps did, in their order. */
+    pipeline?: string;
+    steps?: StepRun[];
     window?: Window;
   };
   stats: { pulled?: number; skipped?: number; sent: number; selected: number };
@@ -63,20 +80,14 @@ export interface Digest {
     items: { article: string; note: string }[];
   }[];
   articles: Record<string, Article>;
-  /** The check against the articles' text; not in digests made before it. */
-  checks?: DigestChecks;
+  /** What later steps changed in the texts; not in digests made before them. */
+  corrections?: Correction[];
 }
 
-/** What the check of a digest did. `notes` and `summaries` say whether each
- * part was checked; one codex failed on is published as it was written. */
-export interface DigestChecks {
-  notes: boolean;
-  summaries: boolean;
-  corrections: Correction[];
-}
-
-/** One text the check changed. */
+/** One text a step changed. `at` is its place: `summary`, `why/<n>`,
+ * `section/<n>` or `note/<section>/<n>`, counted from 0. */
 export interface Correction {
+  at: string;
   before: string;
   after: string;
   problems: { kind: "contradicted" | "unsupported"; claim: string }[];

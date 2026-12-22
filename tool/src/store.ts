@@ -67,13 +67,13 @@ function dates(kind: string, ext = ""): string[] {
 export function putRun(date: string, user: string, digest: Digest | null, pulled: PulledArticle[]): void {
   const file = dayFile("articles", date, ".jsonl");
   const articles = new Map(readRows<ArticleRow>(file).map((a) => [a.article, a]));
-  for (const { status: _status, ...row } of pulled) if (!articles.has(row.article)) articles.set(row.article, row);
+  for (const { status: _status, by: _by, same_as: _same, ...row } of pulled) if (!articles.has(row.article)) articles.set(row.article, row);
   for (const [article, a] of Object.entries(digest?.articles ?? {})) {
     if (!articles.has(article)) articles.set(article, { article, ...a, author: "" });
   }
   writeJsonl(file, [...articles.values()].sort((a, b) => a.article.localeCompare(b.article)));
   if (pulled.length) {
-    const rows: PullRow[] = pulled.map((p) => ({ article: p.article, status: p.status }));
+    const rows: PullRow[] = pulled.map(({ article, status, by, same_as }) => ({ article, status, by, same_as }));
     writeJsonl(userFile("pulls", date, user, ".jsonl"), rows);
   }
   if (digest) {

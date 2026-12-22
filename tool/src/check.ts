@@ -1,4 +1,4 @@
-// check: compare what a digest says with the articles it says it about.
+// The step check: compare what a digest says with the articles it says it about.
 //
 // A second, separate question to codex, which sees the articles' text and the
 // digest's sentences but not how they came about. It lists only what is wrong.
@@ -7,13 +7,19 @@
 // A check that fails leaves the digest as it was written.
 
 import path from "node:path";
-import type { Correction, Digest, DigestChecks } from "../../shared/types.ts";
+import type { Correction } from "../../shared/types.ts";
 import { ASSETS, Failure, fold, log, mostlyIn, readJson, readText } from "./common.ts";
+import { oneOf, reference, required } from "./fields.ts";
 import type { Spooled } from "./pull.ts";
+import { jsonLines } from "./prompt.ts";
+import type { StepKind } from "./steps.ts";
+import { type Body, type Draft, bodyOf, mapTexts } from "./work.ts";
 import type { Reported } from "./store.ts";
 
 /** Something the digest says, and the articles it says it about. */
 export interface Statement {
+  /** Its place in the digest. */
+  at: string;
   text: string;
   articles: string[];
 }
@@ -30,9 +36,7 @@ export interface Edit {
   replacement: string;
 }
 
-export type Ask = (prompt: string, input: string, schema: unknown) => unknown;
-
-type Body = Pick<Digest, "summary" | "highlights" | "sections" | "articles">;
+export type Ask = (prompt: string, input: string, schema: unknown) => Promise<unknown>;
 
 /** The shortest quotation, in letters and digits, that says something: a
  * lone "5%" is found in almost any article. */
@@ -96,27 +100,26 @@ export function applyEdit(text: string, sources: string[], edit: Edit): string |
   return numbers(replacement).every((n) => known.includes(n)) ? (before + replacement + after).trim() : null;
 }
 
-/** Checks statements in one question; returns their texts, corrected. */
-export function checkStatements(
+/** Checks statements in one question; returns what it corrected. */
+export async function checkStatements(
   statements: Statement[], articles: Spooled[], reported: Reported[], ask: Ask,
-): { texts: string[]; corrections: Correction[] } {
+): Promise<Correction[]> {
   const wanted = new Set(statements.flatMap((s) => s.articles));
   const used = articles.filter((a) => wanted.has(a.article));
   const number = new Map(used.map((a, n) => [a.article, n]));
   const folded = new Map(used.map((a) => [a.article, fold(`${a.title} ${a.feed} ${a.published} ${a.text}`)]));
   const sourcesOf = (s: Statement) => s.articles.map((id) => folded.get(id) ?? "");
-  const input = [
+  const input = jsonLines([
     ...reported.map((r) => ({ reported: r.date, title: r.title, note: r.note })),
     ...used.map((a, n) => ({ n, title: a.title, feed: a.feed, published: a.published, text: a.text })),
     ...statements.map((s, i) => ({
       i, about: s.articles.map((id) => number.get(id)), statement: s.text, quotes_not_found: strayQuotes(s.text, sourcesOf(s)),
     })),
-  ].map((line) => JSON.stringify(line) + "\n").join("");
-  const edits = editsOf(ask(readText(path.join(ASSETS, "check.md")), input, readJson(path.join(ASSETS, "check-schema.json"))));
+  ]);
+  const edits = editsOf(await ask(readText(path.join(ASSETS, "check.md")), input, readJson(path.join(ASSETS, "check-schema.json"))));
 
   let refused = edits.filter((e) => !statements[e.i]).length;
-  const corrections: Correction[] = [];
-  const texts = statements.map((s, i) => {
+  const corrections = statements.flatMap((s, i): Correction[] => {
     let after = s.text;
     const problems: Correction["problems"] = [];
     for (const e of edits.filter((x) => x.i === i)) {
@@ -125,43 +128,35 @@ export function checkStatements(
       after = edited;
       problems.push({ kind: e.kind, claim: e.claim });
     }
-    if (problems.length) corrections.push({ before: s.text, after, problems });
-    return after;
+    return problems.length ? [{ at: s.at, before: s.text, after, problems }] : [];
   });
   if (edits.length) log("check", `${corrections.length} texts corrected, ${refused} edits refused for lack of evidence`);
-  return { texts, corrections };
+  return corrections;
 }
 
-/** The digest with its notes, then its summaries, checked. */
-export function checkDigest(body: Body, articles: Spooled[], reported: Reported[], ask: Ask): Body & { checks: DigestChecks } {
-  const part = (name: string, statements: Statement[]) => {
-    try {
-      return { done: true, ...checkStatements(statements, articles, reported, ask) };
-    } catch (e) {
-      if (!(e instanceof Failure)) throw e;
-      log("check", `${name} not checked: ${e.message}`);
-      return { done: false, texts: statements.map((s) => s.text), corrections: [] };
-    }
-  };
-  const items = body.sections.flatMap((s) => s.items);
-  const notes = part("notes", [
-    ...body.highlights.map((h) => ({ text: h.why, articles: [h.article] })),
-    ...items.map((i) => ({ text: i.note, articles: [i.article] })),
-  ]);
-  // A section's summary may mention an article listed in another section:
-  // that is not a wrong fact, so each is compared with all of them.
-  const all = Object.keys(body.articles);
-  const summaries = part("summaries", [body.summary, ...body.sections.map((s) => s.summary)].map((text) => ({ text, articles: all })));
-  const whys = notes.texts.slice(0, body.highlights.length);
-  const rest = notes.texts.slice(body.highlights.length).values();
-  return {
-    summary: summaries.texts[0]!,
-    highlights: body.highlights.map((h, n) => ({ ...h, why: whys[n]! })),
-    sections: body.sections.map((s, n) => ({
-      ...s, summary: summaries.texts[n + 1]!,
-      items: s.items.map((i) => ({ ...i, note: rest.next().value! })),
-    })),
-    articles: body.articles,
-    checks: { notes: notes.done, summaries: summaries.done, corrections: [...notes.corrections, ...summaries.corrections] },
-  };
+/** Which texts each target has, by their place. */
+const TARGETS = { notes: /^(why|note)\//, summaries: /^(summary$|section\/)/ };
+export type Target = keyof typeof TARGETS;
+
+export function statementsOf(body: Body, target: Target): Statement[] {
+  const found: Statement[] = [];
+  mapTexts(body, (at, text, articles) => {
+    if (TARGETS[target].test(at)) found.push({ at, text, articles });
+    return text;
+  });
+  return found;
 }
+
+export const check: StepKind<{ model: string; target: Target }, Draft, Draft> = {
+  use: "check",
+  takes: "digest",
+  gives: "digest",
+  optional: true,
+  fields: { model: required(reference("models")), target: required(oneOf("notes", "summaries")) },
+  async run({ model, target }, draft, { config, ask }) {
+    const { items, reported } = draft.source;
+    const found = await checkStatements(statementsOf(bodyOf(draft), target), items.map((i) => i.article), reported,
+      (prompt, input, schema) => ask(config.models[model]!, prompt, input, schema));
+    return { value: { ...draft, corrections: [...draft.corrections, ...found] } };
+  },
+};

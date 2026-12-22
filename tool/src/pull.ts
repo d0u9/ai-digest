@@ -17,9 +17,11 @@ import { decodeHTML } from "entities";
 import { Parser } from "htmlparser2";
 import type { Window } from "../../shared/types.ts";
 import {
-  type Config, Failure, articleId, dirs, duration, log, now, readJson, readText,
-  site, userOrFail, writeJson, writeJsonl, zoned,
+  Failure, articleId, dirs, duration, log, readJson, readText,
+  site, writeJson, writeJsonl, zoned,
 } from "./common.ts";
+import { type Config, channelOrFail, now, sourceKey } from "./config.ts";
+import type { Freshrss, FreshrssChannel } from "./sources.ts";
 import { digestDates, readStoredDigest } from "./store.ts";
 
 const READING_LIST = "user/-/state/com.google/reading-list";
@@ -42,6 +44,8 @@ export interface Spooled {
 export interface SpooledWindow extends Window {
   pulled: number;
   skipped: number;
+  /** What the configuration said of the source, for digest, a later call, to compare. */
+  source: string;
 }
 
 /** What the Google Reader API returns for one item; only the fields used. */
@@ -179,20 +183,21 @@ export function isSkipped(item: Item, article: { feed: string; url: string }, sk
  * today already has one; with no previous digest, `since` before now. Never
  * further back than `max_window`.
  */
-export function pullWindow(config: Config, user: string, nowMs: number, today: string): number {
+export function pullWindow(config: Config, id: string, nowMs: number, today: string): number {
+  const { since, max_window } = config.sources[channelOrFail(config, id).source.name] as unknown as Freshrss;
   let start: number | null = null;
   for (const day of digestDates().reverse()) {
-    const span = readStoredDigest(day, user)?.run?.window;
+    const span = readStoredDigest(day, id)?.run?.window;
     if (!span?.to) continue;
     start = Date.parse(day === today ? span.from : span.to);
     break;
   }
-  start ??= nowMs - duration(config.pull.since);
-  const cap = nowMs - duration(config.pull.max_window);
+  start ??= nowMs - duration(since);
+  const cap = nowMs - duration(max_window);
   if (start < cap) {
     const iso = (ms: number) => zoned(ms, config.timezone).iso;
-    log("pull", `${user}: articles from ${iso(start)} to ${iso(cap)} are not read: `
-      + `the window is capped at max_window (${config.pull.max_window})`);
+    log("pull", `${id}: articles from ${iso(start)} to ${iso(cap)} are not read: `
+      + `the window is capped at max_window (${max_window})`);
   }
   return Math.max(start, cap);
 }
@@ -209,24 +214,26 @@ export interface Source {
   items(since: number, unreadOnly: boolean): AsyncIterable<Item>;
 }
 
-export async function run(config: Config, user: string, source?: Source): Promise<void> {
-  const settings = userOrFail(config, user);
-  if (!config.freshrss.url && !source) throw new Failure("config: freshrss.url is not set");
+export async function run(config: Config, id: string, source?: Source): Promise<void> {
+  const channel = channelOrFail(config, id);
+  // FreshRSS is the only kind of source; a second one makes this a method of the kind.
+  const settings = config.sources[channel.source.name] as unknown as Freshrss;
+  const { account, skip_feeds } = channel.source as unknown as FreshrssChannel;
   const moment = now(config);
-  const start = pullWindow(config, user, moment.ms, moment.date);
+  const start = pullWindow(config, id, moment.ms, moment.date);
   const from = zoned(start, config.timezone).iso;
 
-  const client = source ?? new Client(config.freshrss.url!, config.freshrss.timeout);
-  await client.login(user, readPassword(user));
+  const client = source ?? new Client(settings.url, settings.timeout);
+  await client.login(account, readPassword(account));
   const rows: Spooled[] = [];
   const seen = new Set<string>();
   let skipped = 0;
-  for await (const item of client.items(Math.floor(start / 1000), config.pull.unread_only)) {
-    const article = record(item, config.pull.max_chars);
+  for await (const item of client.items(Math.floor(start / 1000), settings.unread_only)) {
+    const article = record(item, settings.max_chars);
     // The same link from two feeds is one article.
     if (seen.has(article.article)) continue;
     seen.add(article.article);
-    if (isSkipped(item, article, settings.skip_feeds)) {
+    if (isSkipped(item, article, skip_feeds)) {
       rows.push({ ...article, text: "", status: "skipped" });
       skipped++;
     } else {
@@ -234,8 +241,8 @@ export async function run(config: Config, user: string, source?: Source): Promis
     }
   }
 
-  writeJsonl(path.join(dirs.spool, `${user}.articles.jsonl`), rows);
-  const span: SpooledWindow = { from, to: moment.iso, pulled: rows.length, skipped };
-  writeJson(path.join(dirs.spool, `${user}.window.json`), span);
-  log("pull", `${user}: ${rows.length} articles from ${from}, ${skipped} from skipped feeds`);
+  writeJsonl(path.join(dirs.spool, `${id}.articles.jsonl`), rows);
+  const span: SpooledWindow = { from, to: moment.iso, pulled: rows.length, skipped, source: sourceKey(config, channel) };
+  writeJson(path.join(dirs.spool, `${id}.window.json`), span);
+  log("pull", `${id}: ${rows.length} articles from ${from}, ${skipped} from skipped feeds`);
 }

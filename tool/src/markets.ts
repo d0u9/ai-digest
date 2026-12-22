@@ -9,9 +9,12 @@
 // Like the weather this is decoration: an item that cannot be had is left
 // out, and a failure never stops the digest.
 
-import type { Markets, MarketsConfig, Series } from "../../shared/types.ts";
+import type { Markets, MarketsConfig, Series, StoredMarkets } from "../../shared/types.ts";
 import { type YahooChart, chartPath, readChart } from "../../shared/yahoo.ts";
+import type { Collector } from "./collect.ts";
 import { type Moment, log } from "./common.ts";
+import { listOf, matching, object, optional, required, text } from "./fields.ts";
+import { readStoredMarkets } from "./store.ts";
 
 const DAYS = 35;
 const TIMEOUT = 20_000;
@@ -79,3 +82,20 @@ export async function fetchMarkets(config: MarketsConfig, moment: Moment): Promi
   if (!rates.length && !found.length) return null;
   return { version: 1, date: moment.date, fetched_at: moment.iso, rates, quotes: found };
 }
+
+const currency = matching(/^[A-Z]{3}$/, "a three-letter currency code");
+
+export const markets: Collector<MarketsConfig, StoredMarkets> = {
+  use: "markets",
+  fields: {
+    rates: optional(listOf(object({ base: required(currency), quote: required(currency) })), []),
+    quotes: optional(listOf(object({ name: required(text), symbol: required(matching(/^[\w^.=-]{1,20}$/, "a Yahoo Finance symbol")) })), []),
+  },
+  file: "markets.json",
+  stored: readStoredMarkets,
+  complete({ rates, quotes }, have) {
+    const known = new Set([...have.rates.map((r) => `${r.base}/${r.quote}`), ...have.quotes.map((q) => q.symbol)]);
+    return rates.every((r) => known.has(`${r.base}/${r.quote}`)) && quotes.every((q) => known.has(q.symbol));
+  },
+  fetch: async (wanted, moment) => (wanted.rates.length || wanted.quotes.length ? fetchMarkets(wanted, moment) : null),
+};

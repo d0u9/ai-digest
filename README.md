@@ -18,8 +18,10 @@ ghcr.io/d0u9/ai-digest:latest         the same, from GitHub Actions on master
 ## Commands
 
 ```
-ai-digest pull --user U       fetch U's articles from FreshRSS into the spool
-ai-digest digest --user U     have codex digest U's articles; fetch the day's weather
+ai-digest channels            list the channels, one id a line
+ai-digest config              check the configuration and the prompts; print it with its defaults
+ai-digest pull --channel C    fetch C's articles from its source into the spool
+ai-digest digest --channel C  run C's pipeline on them; collect the day's weather and markets
 ai-digest archive [--no-push | --require-push] commit the spool to the data repository and push
 ai-digest index               publish the digests as the news data contract says
 ai-digest notify --url U      POST to U that data/index.json may have changed
@@ -27,7 +29,7 @@ ai-digest publish-web         copy the pages into the web root
 ai-digest --version
 ```
 
-A daily run is `pull` and `digest` for each person, then `archive` and
+A daily run is `pull` and `digest` for each of `channels`, then `archive` and
 `index` once. `archive --no-push` commits without pushing, for a test host
 that must not write to the data repository. Use `archive --require-push` to
 return an error when the remote push fails while keeping the local commit.
@@ -56,13 +58,12 @@ an error; its log names the file to repair.
 | Path | Contents | Used by |
 |---|---|---|
 | `/config/config.json` | Configuration, below | all |
-| `/config/prompts/shared.md` | Preferences shared by everyone; required | digest |
-| `/config/prompts/<user>.md` | One person's preferences; optional | digest |
-| `/spool` | Files between `pull`, `digest` and `archive`, and `<user>.codex-failure.txt` after codex failed; writable | pull, digest, archive |
+| `/config/prompts/*.md` | What the readers care about: the files `instructions` names | digest, config |
+| `/spool` | Files between `pull`, `digest` and `archive`, and `<channel>.<step>.codex-failure.txt` after codex failed; writable | pull, digest, archive |
 | `/data` | Clone of the data repository; writable for archive, read-only for the others | pull, digest, archive, index |
 | `/web` | Web root served by any static server; writable | index, publish-web |
 | `/codex` | codex login (`auth.json`); writable | digest |
-| `/secrets/freshrss/<user>` | That person's FreshRSS API password | pull |
+| `/secrets/freshrss/<account>` | That account's FreshRSS API password | pull |
 | `/secrets/deploy_key` | Deploy key with write access to the data repository, mode 0600 | archive |
 
 Secrets are files, never arguments or environment variables. `auth.json` and
@@ -70,56 +71,96 @@ the deploy key never go into an image or a repository.
 
 ## Configuration
 
-`/config/config.json`; every key except `users` is optional, and an unknown
-key is an error:
+One file, `/config/config.json`, for every command:
 
 ```json
 {
   "version": 1,
   "timezone": "Europe/Berlin",
-  "freshrss": {"url": "https://rss.example.com", "timeout": 30},
-  "codex": {"model": null, "reasoning_effort": null, "timeout": 900, "check_timeout": 300},
-  "pull": {"since": "24h", "max_window": "7d", "max_chars": 4000, "unread_only": true},
-  "digest": {"recent_days": 3},
-  "users": {
-    "alice": {"sections": ["World", "Tech"], "skip_feeds": ["example.net"]},
-    "bob": {"clocks": [{"name": "Here", "timezone": "Europe/Berlin"}]}
+  "parallel": 2,
+  "models": {
+    "cheap": {"model": "small-model", "reasoning_effort": "low", "timeout": 300},
+    "main": {"model": "example-model", "reasoning_effort": "medium", "timeout": 900},
+    "checker": {"model": "example-model", "reasoning_effort": "medium", "timeout": 300}
   },
-  "weather": [{"name": "Springfield", "latitude": 48.1, "longitude": 11.6}],
-  "links": [
-    {"title": "Rates", "items": [{"name": "AAA/BBB", "url": "https://example.com/rates/aaa-bbb"}]}
+  "sources": {
+    "rss": {"use": "freshrss", "url": "https://rss.example.com", "since": "24h", "max_window": "7d", "max_chars": 4000}
+  },
+  "pipelines": {
+    "daily": [
+      {"id": "reported", "use": "drop-reported", "days": 3},
+      {"id": "sift", "use": "sift", "model": "cheap", "keep": 200},
+      {"id": "write", "use": "write", "model": "main", "select": 60},
+      {"id": "check-notes", "use": "check", "from": ["write"], "model": "checker", "target": "notes"},
+      {"id": "check-summaries", "use": "check", "from": ["write"], "model": "checker", "target": "summaries"}
+    ]
+  },
+  "channels": [
+    {
+      "id": "alice", "title": "Alice",
+      "source": {"name": "rss", "account": "alice", "skip_feeds": ["example.net"]},
+      "pipeline": "daily",
+      "sections": ["World", "Tech"],
+      "instructions": ["shared.md", "alice.md"]
+    }
   ],
-  "clocks": [{"name": "Here", "timezone": "Europe/Berlin"}, {"name": "East", "timezone": "Asia/Tokyo"}],
-  "holidays": [{"name": "Example", "country": "AU", "region": "AU-NSW"}],
-  "markets": {
-    "rates": [{"base": "EUR", "quote": "USD"}],
-    "quotes": [{"name": "Example Index", "symbol": "^XYZ"}]
-  },
-  "data": {"branch": "main"}
+  "collect": [
+    {"use": "weather", "places": [{"name": "Springfield", "latitude": 48.1, "longitude": 11.6}]},
+    {"use": "markets", "rates": [{"base": "EUR", "quote": "USD"}], "quotes": [{"name": "Example Index", "symbol": "^XYZ"}]}
+  ],
+  "archive": {"branch": "main"}
 }
 ```
 
-- `digest.recent_days`: how many days back `digest` looks in the data
-  repository so as not to report the same news again; 0 turns this off.
-- `codex.timeout`: seconds codex has to write a digest. `check_timeout`: seconds
-  for each of the two questions that check it against the articles; when one
-  runs out, the digest is kept as written.
-- `weather`: the first place is "here", shown in detail on the dashboard.
-- `links`: groups of `http`/`https` links shown on the dashboard.
-- `clocks`: clocks, one IANA time zone each, shown with hands or digits.
-- `holidays`: ISO 3166 country codes, optionally with a subdivision.
-- `markets`: exchange rates by ISO 4217 code, quotes by Yahoo Finance
-  symbol. `digest` saves them each day with a month's history.
-- A person may have their own `weather`, `links`, `clocks`, `holidays` or
-  `markets` under their name in `users`, in the same form: their dashboard
-  shows those, and the shared ones for the rest. `digest` fetches the
-  weather and markets once for everyone's places, rates and quotes, again on
-  the same day when one is added.
+| Part | Says | Read by |
+|---|---|---|
+| `parallel` | how many questions to codex may be open at once; 2 by default | digest |
+| `models` | the models steps use, by name | digest |
+| `sources` | where articles come from, by name | pull |
+| `pipelines` | the steps that make a digest, by name | digest |
+| `channels` | the digests to make, in the order they are published | all |
+| `collect` | what else to save each day | digest |
+| `archive` | the data repository's branch | archive |
 
-Environment variables override single settings: `AI_DIGEST_SINCE`,
-`AI_DIGEST_MODEL`, `AI_DIGEST_REASONING_EFFORT`, `AI_DIGEST_TIMEOUT`. The
-mount paths can be moved with `AI_DIGEST_CONFIG`, `AI_DIGEST_SPOOL`,
-`AI_DIGEST_DATA`, `AI_DIGEST_WEB` and `AI_DIGEST_SECRETS`.
+`version`, `models`, `sources`, `pipelines` and `channels` are required. Where
+there is a choice of kinds, `use` names one and the other fields are that
+kind's. `ai-digest config` prints the file with every default filled in.
+
+- A run is several calls, and every call checks the whole file: an unknown
+  field, a wrong value or a name that nothing has is an error that says where.
+- **Models.** `model` and `reasoning_effort`: null leaves them to codex.
+  `timeout`: seconds for one question, 0 for no limit.
+- **Sources.** `freshrss` has `url`, `timeout`, `since` (how far back the first
+  time), `max_window` (at most, after an outage), `max_chars` (of an article's
+  text, 0 for all) and `unread_only`.
+- **Steps.** A pipeline is a graph. Each step has an `id`, and `from` lists the
+  steps it takes from, all of them earlier in the list; left out, it is the step
+  before, and `pulled` is what `pull` left. Steps that do not need each other
+  run at the same time, as the two checks above do, and what several give is put
+  together. `"enabled": false` switches a step off: the next takes from the one
+  before it. Exactly one step writes the digest.
+
+  | `use` | Takes | Gives | Does | Fields |
+  |---|---|---|---|---|
+  | `drop-reported` | articles | articles | leaves out what the last `days` days reported | `days` |
+  | `sift` | articles | articles | looks at titles and openings, keeps what is worth reading in full, puts reports of one event together | `model`, `keep` (about how many; with no more than that it does nothing), `text_chars` (of each opening), `instructions` |
+  | `write` | articles | digest | selects articles, groups them, writes the digest | `model`, `select` (about how many; null for no number), `instructions` (files after the channel's) |
+  | `check` | digest | digest | compares the `notes` or the `summaries` with the articles | `model`, `target` |
+
+  When `sift` or a `check` fails, the digest goes on without it; when `write`
+  does, there is none.
+
+- **Channels.** `source` has the `name` of a source; for `freshrss` it adds the
+  `account` and `skip_feeds`, feeds by exact title or sites by domain.
+  `sections` fixes the digest's sections. `instructions` names files in
+  `prompts/`; where they disagree, a later one wins.
+- **Collect.** `weather` has `places`; `markets` has `rates` by ISO 4217 code and
+  `quotes` by Yahoo Finance symbol. The day's first `digest` fetches them once
+  for all channels.
+
+The mount paths can be moved with `AI_DIGEST_CONFIG`, `AI_DIGEST_SPOOL`,
+`AI_DIGEST_DATA`, `AI_DIGEST_WEB` and `AI_DIGEST_SECRETS`. To try other settings
+for one call, point `AI_DIGEST_CONFIG` at another directory.
 
 The website's browser fetches the live weather and air quality from
 Open-Meteo, current exchange rates from Frankfurter, public holidays from
@@ -149,7 +190,7 @@ docker run --rm \
   -v "$PWD/config:/config:ro" \
   -v "$PWD/spool:/spool" -v "$PWD/data:/data" -v "$PWD/web:/web" \
   -v "$PWD/codex:/codex" -v "$PWD/secrets:/secrets:ro" \
-  d0u9/ai-digest:0.2.0 pull --user alice
+  d0u9/ai-digest:0.2.0 pull --channel alice
 ```
 
 ## Development
