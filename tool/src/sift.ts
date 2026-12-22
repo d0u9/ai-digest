@@ -8,8 +8,9 @@
 // goes on to write.
 
 import path from "node:path";
-import { ASSETS, Failure, log, readJson, readText } from "./common.ts";
-import { fileName, listOf, optional, reference, required, whole } from "./fields.ts";
+import { ASSETS, Failure, readJson, readText } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import { fileName, listOf, optional, reference, required, share, whole } from "./fields.ts";
 import { jsonLines, named, preferences } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
 import type { LeftOut, StepKind } from "./steps.ts";
@@ -37,6 +38,8 @@ export interface Settings {
   keep: number;
   /** How much of each article's text is shown. */
   text_chars: number;
+  /** An answer that keeps less than this share of `keep` is a failure. */
+  least_kept: number;
   instructions: string[];
 }
 
@@ -84,20 +87,21 @@ export const sift: StepKind<Settings, Articles, Articles> = {
   optional: true,
   fields: {
     model: required(reference("models")),
-    keep: optional(whole(1), 200),
-    text_chars: optional(whole(0), 200),
+    keep: optional(whole(1), defaultOf("sift", "keep")),
+    text_chars: optional(whole(0), defaultOf("sift", "text_chars")),
+    least_kept: optional(share, defaultOf("sift", "least_kept")),
     instructions: optional(listOf(fileName), []),
   },
   prepare: (settings, { channel }) => { promptFor(settings, channel); },
-  async run(settings, input, { config, channel, ask }) {
+  async run(settings, input, { config, channel, ask, log }) {
     if (input.items.length <= settings.keep) return { value: input };
     const lines = jsonLines(input.items.map(({ article: a }, n) => ({
       n, feed: a.feed, title: a.title, length: a.text.length, text: a.text.slice(0, settings.text_chars),
     })));
     const answer = siftedOf(await ask(config.models[settings.model]!, promptFor(settings, channel), lines, readJson(path.join(ASSETS, "sift-schema.json"))));
     const { items, left_out } = apply(answer, input);
-    if (items.length * 2 < settings.keep) throw new Failure(`codex kept only ${items.length} of ${input.items.length} articles, not about ${settings.keep}`);
-    log("digest", `${channel.id}: sifted ${input.items.length} articles: ${items.length} kept, ${left_out.filter((l) => l.same_as).length} repeats`);
+    if (items.length < settings.keep * settings.least_kept) throw new Failure(`codex kept only ${items.length} of ${input.items.length} articles, not about ${settings.keep}`);
+    log.info("articles sifted", { articles: input.items.length, kept: items.length, repeats: left_out.filter((l) => l.same_as).length });
     return { value: { ...input, items }, left_out };
   },
 };

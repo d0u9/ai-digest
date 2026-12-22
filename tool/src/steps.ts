@@ -4,7 +4,8 @@
 import { check } from "./check.ts";
 import type { Model } from "./codex.ts";
 import type { Channel, Config } from "./config.ts";
-import type { Kind } from "./fields.ts";
+import { type Kind, kindOf } from "./fields.ts";
+import type { Logger } from "./logger.ts";
 import { dropReported } from "./reported.ts";
 import { sift } from "./sift.ts";
 import type { Value } from "./work.ts";
@@ -20,6 +21,8 @@ export interface Context {
   /** The date the digest is for. */
   date: string;
   ask: Ask;
+  /** Says which channel and step. */
+  log: Logger;
 }
 
 /** An article a step did not pass on, and the one it repeats, if it does. */
@@ -51,4 +54,4 @@ export interface Step {
 export const PULLED = "pulled";
 
 export const STEPS = [dropReported, sift, write, check] as unknown as readonly StepKind<object, Value, Value>[];
-export const kindOfStep = (step: Step): StepKind<object, Value, Value> => STEPS.find((k) => k.use === step.use)!;
+export const kindOfStep = (step: Step): StepKind<object, Value, Value> => kindOf(STEPS, step.use);

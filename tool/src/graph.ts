@@ -3,7 +3,7 @@
 // so steps that do not need each other run at the same time.
 
 import type { StepRun } from "../../shared/types.ts";
-import { Failure, log, sha256 } from "./common.ts";
+import { Failure, sha256 } from "./common.ts";
 import type { Config } from "./config.ts";
 import { type Ask, type Context, type LeftOut, PULLED, type Step, kindOfStep } from "./steps.ts";
 import { type Articles, type Draft, type Value, bodyOf, combine } from "./work.ts";
@@ -50,6 +50,7 @@ export async function runGraph(
     if (!got.length) return null;
     const input = combine(got, order), kind = kindOfStep(step);
     let value = input, status: StepRun["status"] = "done", prompt_sha256: string | undefined;
+    const log = context.log.with({ step: step.id });
     // Waiting for a turn is not the step's time.
     let began = Date.now();
     const ask: Ask = (model, prompt, ...rest) => {
@@ -61,13 +62,13 @@ export async function runGraph(
       });
     };
     try {
-      const result = await kind.run(step, input, { ...context, ask });
+      const result = await kind.run(step, input, { ...context, ask, log });
       value = result.value;
       lost.set(step.id, result.left_out ?? []);
     } catch (e) {
       if (!(e instanceof Failure) || !kind.optional) throw e;
       status = "failed";
-      log("digest", `${step.id} failed, going on without it: ${e.message}`);
+      log.warn("step failed, going on without it", { error: e.message });
     }
     runs.set(step.id, {
       ...settingsOf(context.config, step), prompt_sha256, status, seconds: Math.round((Date.now() - began) / 1000), articles: size(value),

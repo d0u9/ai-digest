@@ -2,7 +2,9 @@
 
 import type { Weather } from "../../shared/types.ts";
 import type { Collector } from "./collect.ts";
-import { type Moment, log } from "./common.ts";
+import { type Moment } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import type { Logger } from "./logger.ts";
 import { listOf, number, object, required, text } from "./fields.ts";
 import { readWeather } from "./store.ts";
 
@@ -15,7 +17,7 @@ interface Forecast {
 
 /** The day's weather at every place, or null when it cannot be had. It is
  * decoration: a failure is reported and the digest goes on without it. */
-export async function fetchWeather(places: Place[], moment: Moment): Promise<Weather | null> {
+export async function fetchWeather(places: Place[], moment: Moment, log: Logger): Promise<Weather | null> {
   const query = new URLSearchParams({
     latitude: places.map((p) => p.latitude).join(","),
     longitude: places.map((p) => p.longitude).join(","),
@@ -26,7 +28,7 @@ export async function fetchWeather(places: Place[], moment: Moment): Promise<Wea
   });
   try {
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`,
-      { signal: AbortSignal.timeout(20_000) });
+      { signal: AbortSignal.timeout(defaultOf("weather", "timeout_ms")) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const body = await response.json() as Forecast | Forecast[];
     const data = Array.isArray(body) ? body : [body];
@@ -52,7 +54,7 @@ export async function fetchWeather(places: Place[], moment: Moment): Promise<Wea
       }),
     };
   } catch (e) {
-    log("digest", `no weather today: ${(e as Error).message}`);
+    log.warn("no weather today", { error: (e as Error).message });
     return null;
   }
 }
@@ -68,5 +70,5 @@ export const weather: Collector<{ places: Place[] }, Weather> = {
     const known = new Set(have.places.map(key));
     return places.every((p) => known.has(key(p)));
   },
-  fetch: async ({ places }, moment) => (places.length ? fetchWeather(places, moment) : null),
+  fetch: async ({ places }, moment, log) => (places.length ? fetchWeather(places, moment, log) : null),
 };

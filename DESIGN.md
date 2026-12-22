@@ -68,10 +68,12 @@ ai-digest/
   tool/                the command-line program, TypeScript on Node
     src/
       main.ts          subcommand dispatch
-      pull.ts          fetch articles from FreshRSS
+      pull.ts          fetch a channel's articles from its source
       config.ts        the configuration, read and checked (6)
       fields.ts        how a kind declares its fields
-      sources.ts       the kinds of source
+      sources.ts       the kinds of source: freshrss.ts
+      defaults.ts      the numbers and defaults, from assets/defaults.json
+      logger.ts        the logging interface; stderr-log.ts implements it
       digest.ts        run a channel's pipeline
       graph.ts         run the steps, at the same time where they allow it (6.3)
       work.ts          what steps pass on: articles, or a digest
@@ -87,6 +89,7 @@ ai-digest/
     assets/
       rules.md         output rules, kept in step with schema.json (6.1)
       schema.json      JSON Schema for codex's answer
+      defaults.json    every default, limit and time-out
       sift.md, sift-schema.json    the same for sift (5.6)
       check.md, check-schema.json  the same for the check (5.7)
       known_hosts      GitHub's published SSH host key, for archive's push
@@ -312,7 +315,7 @@ of them are plainly not for this reader.
   story is an event of its own.
 - Whether today's article only repeats an earlier digest is not decided here: that
   takes the full text.
-- An answer that keeps less than half of `keep` counts as a failure, and after a
+- An answer that keeps less than `least_kept` of `keep` counts as a failure, and after a
   failure `write` reads everything.
 
 **Repeats of earlier days.** So that consecutive days do not repeat the same
@@ -361,7 +364,7 @@ with edits: the words that are contradicted or unsupported, and the evidence.
   in that passage.
 - An unsupported claim is cut out, never replaced. It stays if an article has it
   or most of it, in runs of three characters, if the passage is in another script
-  and so cannot be compared, or if it is more than half of the text.
+  and so cannot be compared, or if it is more than `most_cut` of the text.
 
 Any other edit changes nothing. Codex often calls a faithful translation
 unsupported, so what is invented about an article in another script is only

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Failure, writeAtomic } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
 import { type Fields, optional, orNull, text, whole } from "./fields.ts";
 
 /** A model as a step uses it. Null leaves the choice to codex. */
@@ -18,13 +19,9 @@ export interface Model {
 export const modelFields: Fields<Model> = {
   model: optional(orNull(text), null),
   reasoning_effort: optional(orNull(text), null),
-  timeout: optional(whole(0), 900),
+  timeout: optional(whole(0), defaultOf("model", "timeout")),
 };
 
-/** How much of each of codex's output streams a failure keeps, from its end. */
-const FAILURE_TAIL = 4000;
-/** How long its output may take to end after codex itself has, in milliseconds. */
-const DRAIN = 1000;
 
 interface Ended { code: string | null; signal?: string | null; timedOut: boolean; tail: string }
 
@@ -32,10 +29,12 @@ interface Ended { code: string | null; signal?: string | null; timedOut: boolean
  * `code` is its exit status, or the error that kept it from starting. */
 function start(args: string[], input: string, timeout: number): Promise<Ended> {
   return new Promise((done) => {
+    // How much of each output stream a failure keeps, from its end.
+    const most = defaultOf<number>("codex", "failure_tail");
     const child = spawn("codex", args);
     const tails = ["", ""];
     [child.stdout, child.stderr].forEach((stream, n) => {
-      stream.setEncoding("utf8").on("data", (text: string) => { tails[n] = (tails[n] + text).slice(-FAILURE_TAIL); });
+      stream.setEncoding("utf8").on("data", (text: string) => { tails[n] = (tails[n] + text).slice(-most); });
     });
     let timedOut = false;
     const timers: NodeJS.Timeout[] = [];
@@ -43,7 +42,7 @@ function start(args: string[], input: string, timeout: number): Promise<Ended> {
       timers.push(setTimeout(() => {
         timedOut = true;
         child.kill();
-        timers.push(setTimeout(() => child.kill("SIGKILL"), 5000));
+        timers.push(setTimeout(() => child.kill("SIGKILL"), defaultOf("codex", "kill_after_ms")));
       }, timeout * 1000));
     }
     const end = (code: string | null, signal?: string | null) => {
@@ -58,7 +57,7 @@ function start(args: string[], input: string, timeout: number): Promise<Ended> {
     child.on("close", exited);
     // Something it started may outlive it and hold its output open: then there
     // is no "close", and the answer is in its file all the same.
-    child.on("exit", (code, signal) => { timers.push(setTimeout(() => exited(code, signal), DRAIN)); });
+    child.on("exit", (code, signal) => { timers.push(setTimeout(() => exited(code, signal), defaultOf("codex", "drain_ms"))); });
     // It may end without reading everything; how it ended says whether that matters.
     child.stdin.on("error", () => {});
     child.stdin.end(input);

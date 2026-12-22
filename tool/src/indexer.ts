@@ -15,12 +15,12 @@ import path from "node:path";
 import type {
   Article, Digest, NewsArchive, NewsArticle, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry, NewsStory,
 } from "../../shared/types.ts";
-import { Failure, dirs, log, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { Failure, dirs, readText, sha256, writeAtomic, writeJson } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import type { Logger } from "./logger.ts";
 import { type Config, now, ordered } from "./config.ts";
 import { digestDates, digestUsers, readDigest } from "./store.ts";
 
-/** How long a file outlives the last index.json that led to it, in milliseconds. */
-const GRACE = 24 * 60 * 60 * 1000;
 /** The modification time of every file index.json leads to. `sweep` sets the
  * real time once nothing leads to a file any more, and counts from there. */
 const IN_USE = 0;
@@ -55,7 +55,7 @@ function newsArticle(a: Article): NewsArticle | null {
 }
 
 /** Each article a digest names is a story of its own, under the article's ID. */
-function storiesOf(d: Digest): Map<string, NewsStory> {
+function storiesOf(log: Logger, d: Digest): Map<string, NewsStory> {
   const items = d.sections.flatMap((s) => s.items);
   const named = new Set([...d.highlights, ...items].map((x) => x.article));
   const stories = new Map<string, NewsStory>();
@@ -66,13 +66,13 @@ function storiesOf(d: Digest): Map<string, NewsStory> {
     stories.set(id, { title: article.title, summary: notes.find(Boolean), articles: [article] });
   }
   if (stories.size < named.size) {
-    log("index", `${d.user} ${d.date}: left out ${named.size - stories.size} articles without metadata`);
+    log.warn("articles without metadata left out", { channel: d.user, date: d.date, articles: named.size - stories.size });
   }
   return stories;
 }
 
-function issueOf(d: Digest): NewsIssue {
-  const stories = storiesOf(d);
+function issueOf(log: Logger, d: Digest): NewsIssue {
+  const stories = storiesOf(log, d);
   const known = (ids: string[]) => [...new Set(ids)].filter((id) => stories.has(id));
   const highlights = known(d.highlights.map((h) => h.article)).map((story) => ({
     story, why: text(d.highlights.find((h) => h.article === story)!.why),
@@ -98,11 +98,11 @@ function issueOf(d: Digest): NewsIssue {
 
 /** A stored digest as an issue, or null when it cannot be read: one damaged
  * file must not keep everyone's other digests from being published. */
-function readIssue(date: string, user: string): NewsIssue | null {
+function readIssue(log: Logger, date: string, user: string): NewsIssue | null {
   try {
-    return issueOf(readDigest(date, user)!);
+    return issueOf(log, readDigest(date, user)!);
   } catch (e) {
-    log("index", `${user} ${date}: left out: ${(e as Error).message}`);
+    log.error("digest left out", { channel: user, date, error: (e as Error).message });
     return null;
   }
 }
@@ -122,16 +122,17 @@ function publish(directory: string, stem: string, value: unknown, used: Set<stri
   return name;
 }
 
-/** Deletes what has not been in `used` for GRACE. */
+/** Deletes what has not been in `used` for `grace_hours`: a reader may still
+ * hold the index.json that led to it. */
 function sweep(directory: string, used: Set<string>): void {
   if (!fs.existsSync(directory)) return;
-  const at = Date.now();
+  const at = Date.now(), grace = defaultOf<number>("index", "grace_hours") * 3600_000;
   for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) {
     const file = path.join(entry.parentPath, entry.name);
     if (!entry.isFile() || used.has(file)) continue;
     const since = fs.statSync(file).mtimeMs;
     if (since === IN_USE) fs.utimesSync(file, at / 1000, at / 1000);
-    else if (at - since > GRACE) fs.rmSync(file, { force: true });
+    else if (at - since > grace) fs.rmSync(file, { force: true });
   }
 }
 
@@ -157,14 +158,14 @@ function publishChannel(directory: string, user: string, title: string, all: New
   return publish(directory, "channel", channel, used);
 }
 
-export function run(config: Config): void {
+export function run(log: Logger, config: Config): void {
   const data = path.join(dirs.web, "data");
   const root = path.join(data, "channels");
   const byUser = new Map<string, NewsIssue[]>();
   let unread = 0;
   for (const date of digestDates().reverse()) {
     for (const user of digestUsers(date)) {
-      const issue = readIssue(date, user);
+      const issue = readIssue(log, date, user);
       if (!issue) unread++;
       byUser.set(user, [...(byUser.get(user) ?? []), ...(issue ? [issue] : [])]);
     }
@@ -178,6 +179,6 @@ export function run(config: Config): void {
   // Last, so everything it leads to is in place; only then does anything age.
   writeJson(path.join(data, "index.json"), { version: 1, generated_at: now(config).iso, channels } satisfies NewsIndex);
   sweep(root, used);
-  log("index", `${channels.length} channels, ${[...byUser.values()].flat().length} issues`);
+  log.info("published", { channels: channels.length, issues: [...byUser.values()].flat().length });
   if (unread) throw new Failure(`${unread} digests could not be read and were left out; the rest is published`);
 }

@@ -4,7 +4,8 @@
 
 import path from "node:path";
 import { type Moment, dirs, readJson, writeJson } from "./common.ts";
-import type { Kind } from "./fields.ts";
+import { type Kind, kindOf } from "./fields.ts";
+import type { Logger } from "./logger.ts";
 import { markets } from "./markets.ts";
 import { weather } from "./weather.ts";
 
@@ -17,19 +18,19 @@ export interface Collector<T extends object, D extends { date: string } = { date
    * on the next run, not the next day. */
   complete(settings: T, have: D): boolean;
   /** Null when it cannot be had: it is decoration, and stops no digest. */
-  fetch(settings: T, moment: Moment): Promise<D | null>;
+  fetch(settings: T, moment: Moment, log: Logger): Promise<D | null>;
 }
 
 export const COLLECTORS = [weather, markets] as unknown as readonly Collector<object>[];
 
-export async function collect(wanted: readonly { use: string }[], moment: Moment): Promise<void> {
+export async function collect(log: Logger, wanted: readonly { use: string }[], moment: Moment): Promise<void> {
   await Promise.all(wanted.map(async ({ use, ...settings }) => {
-    const kind = COLLECTORS.find((c) => c.use === use)!;
+    const kind = kindOf(COLLECTORS, use);
     const file = path.join(dirs.spool, kind.file);
     const spooled = readJson<{ date: string }>(file);
     const have = spooled?.date === moment.date ? spooled : kind.stored(moment.date);
     if (have && kind.complete(settings, have)) return;
-    const fetched = await kind.fetch(settings, moment);
+    const fetched = await kind.fetch(settings, moment, log);
     if (fetched) writeJson(file, fetched);
   }));
 }

@@ -1,51 +1,33 @@
-// Where a channel's articles come from. Each kind says what the source itself
-// needs and what a channel says of it; pull reads them.
+// Where a channel's articles come from. Each kind is one file and one entry in
+// SOURCES; pull reads whichever a channel names and knows none of them.
 
-import { NAME, duration } from "./common.ts";
-import { type Fields, type Kind, type Reader, flag, listOf, matching, optional, required, text, whole } from "./fields.ts";
+import { duration } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import { type Fields, type Kind, type Reader, optional, text } from "./fields.ts";
+import { freshrss } from "./freshrss.ts";
+import type { Spooled } from "./pull.ts";
 
-export interface SourceKind<S extends object, C extends object> extends Kind<S> { channel: Fields<C> }
+/** What every source has: how far back to read the first time, and at most
+ * after an outage. */
+export interface Source { use: string; since: string; max_window: string }
 
 const span: Reader<string> = (where, value, known) => {
   const given = text(where, value, known);
   duration(given);
   return given;
 };
-
-/** A FreshRSS instance, over its Google Reader API. */
-export interface Freshrss {
-  url: string;
-  /** Seconds for one request. */
-  timeout: number;
-  /** How far back to read the first time, and at most after an outage. */
-  since: string;
-  max_window: string;
-  /** How much of an article's text is kept. */
-  max_chars: number;
-  unread_only: boolean;
-}
-
-export interface FreshrssChannel {
-  /** Whose articles; also the name of the file with the password. */
-  account: string;
-  /** Feeds by title, or sites by domain, whose articles are left out. */
-  skip_feeds: string[];
-}
-
-export const freshrss: SourceKind<Freshrss, FreshrssChannel> = {
-  use: "freshrss",
-  fields: {
-    url: required(matching(/^https?:\/\//, "an http or https URL")),
-    timeout: optional(whole(1), 30),
-    since: optional(span, "24h"),
-    max_window: optional(span, "7d"),
-    max_chars: optional(whole(0), 4000),
-    unread_only: optional(flag, false),
-  },
-  channel: {
-    account: required(matching(NAME, `a name like ${NAME.source}`)),
-    skip_feeds: optional(listOf(text), []),
-  },
+export const sourceFields: Fields<Omit<Source, "use">> = {
+  since: optional(span, defaultOf("source", "since")),
+  max_window: optional(span, defaultOf("source", "max_window")),
 };
 
-export const SOURCES = [freshrss] as unknown as readonly SourceKind<object, object>[];
+export interface SourceKind<S extends object, C extends object, A extends object> extends Kind<S> {
+  /** What a channel says of the source. */
+  channel: Fields<C>;
+  /** Every article that arrived after `from`, in milliseconds. One the channel
+   * does not want is `skipped` and without text. `api` stands in for the
+   * outside world in tests. */
+  read(settings: S, channel: C, from: number, api?: A): AsyncIterable<Spooled>;
+}
+
+export const SOURCES = [freshrss] as unknown as readonly SourceKind<object, object, object>[];

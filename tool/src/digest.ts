@@ -16,9 +16,10 @@ import path from "node:path";
 import type { Digest, PulledArticle } from "../../shared/types.ts";
 import { runCodex } from "./codex.ts";
 import { collect } from "./collect.ts";
-import { Failure, type Moment, VERSION, dirs, log, readJson, readJsonl, sha256, writeAtomic, writeJson, writeJsonl } from "./common.ts";
+import { Failure, type Moment, VERSION, dirs, readJson, readJsonl, sha256, writeAtomic, writeJson, writeJsonl } from "./common.ts";
 import { type Channel, type Config, channelOrFail, now, sourceKey, stepsOf } from "./config.ts";
 import { type Outcome, runGraph } from "./graph.ts";
+import type { Logger } from "./logger.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
 import { kindOfStep } from "./steps.ts";
 import { bodyOf } from "./work.ts";
@@ -55,7 +56,7 @@ function save(channel: Channel, moment: Moment, span: SpooledWindow, pulled: Spo
   } satisfies Digest);
 }
 
-export async function run(config: Config, id: string): Promise<void> {
+export async function run(log: Logger, config: Config, id: string): Promise<void> {
   const channel = channelOrFail(config, id);
   const moment = now(config);
   const steps = stepsOf(config, channel);
@@ -63,17 +64,17 @@ export async function run(config: Config, id: string): Promise<void> {
   const span = readJson<SpooledWindow>(spool(`${id}.window.json`));
   if (!span) throw new Failure(`no pull for ${id} in ${dirs.spool}; run pull first`);
   // pull was another call: the configuration may have changed since.
-  if (span.source !== sourceKey(config, channel)) log("digest", `${id}: its source was changed after pull; run pull again to use the change`);
+  if (span.source !== sourceKey(config, channel)) log.warn("source changed after pull; run pull again to use the change");
   const pulled = readJsonl<Spooled>(spool(`${id}.articles.jsonl`));
 
-  await collect(config.collect, moment);
+  await collect(log, config.collect, moment);
   const stale = fs.readdirSync(dirs.spool).filter(failures(id));
   for (const name of [`${id}.json`, `${id}.pulled.jsonl`, ...stale]) fs.rmSync(spool(name), { force: true });
   const outcome = await runGraph(
     steps,
     { kind: "articles", items: pulled.filter((a) => a.status === "sent").map((article) => ({ article, feeds: 1 })), reported: [] },
     {
-      config, channel, date: moment.date,
+      config, channel, date: moment.date, log,
       ask: (step) => (model, prompt, input, schema) => {
         writeAtomic(spool(`prompts/${sha256(prompt)}.md`), prompt);
         return runCodex(prompt, input, schema, model, spool(`${id}.${step.id}.codex-failure.txt`));
@@ -85,6 +86,6 @@ export async function run(config: Config, id: string): Promise<void> {
   // Nothing to read is an answer, not an error. What did arrive, skipped or
   // already reported, is still recorded.
   if (outcome.draft || pulled.length) save(channel, moment, span, pulled, outcome);
-  if (!outcome.draft) return log("digest", `${id}: no articles to digest`);
-  log("digest", `${id}: ${Object.keys(outcome.draft.written.articles).length} of ${outcome.draft.source.items.length} articles selected`);
+  if (!outcome.draft) return log.info("no articles to digest");
+  log.info("digest written", { selected: Object.keys(outcome.draft.written.articles).length, articles: outcome.draft.source.items.length });
 }

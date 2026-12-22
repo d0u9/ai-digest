@@ -10,6 +10,7 @@ import path from "node:path";
 import type { Article, Digest, Markets, Series, Weather } from "../../shared/types.ts";
 import { articleId } from "../../tool/src/common.ts";
 import type { Config } from "../../tool/src/config.ts";
+import { stderrLogger } from "../../tool/src/stderr-log.ts";
 import { putMarkets, putRun, putWeather } from "../../tool/src/store.ts";
 
 const here = import.meta.dirname;
@@ -131,11 +132,11 @@ for (let i = DAYS - 1; i >= 0; i--) {
 }
 
 const config: Config = {
-  version: 1, timezone: "UTC", parallel: 1, models: {}, collect: [], archive: { branch: "main" },
-  sources: { rss: { use: "freshrss" } }, pipelines: { daily: [] },
+  version: 1, timezone: "UTC", parallel: 1, models: {}, collect: [], archive: { branch: "main" }, log: { level: "info", format: "text" },
+  sources: { rss: { use: "freshrss", since: "24h", max_window: "7d" } }, pipelines: { daily: [] },
   channels: Object.keys(USERS).map((id) => ({
     id, title: id, source: { name: "rss", account: id }, pipeline: "daily", sections: SECTIONS, instructions: [],
   })),
 };
-run(config);
+run(stderrLogger({ level: "info", format: "text" }), config);
 fs.rmSync(data, { recursive: true, force: true });

@@ -9,13 +9,13 @@ import path from "node:path";
 import { Failure, NAME, type Moment, dirs, readJson, sha256, zoned } from "./common.ts";
 import { COLLECTORS } from "./collect.ts";
 import { type Model, modelFields } from "./codex.ts";
+import { defaultOf } from "./defaults.ts";
 import {
-  type Fields, type Known, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, reference, required, text, whole,
+  type Fields, type Known, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, reference, required, section, text, whole,
 } from "./fields.ts";
-import { SOURCES } from "./sources.ts";
+import { SOURCES, type Source, sourceFields } from "./sources.ts";
+import { type LogSettings, logSettings } from "./stderr-log.ts";
 import { PULLED, STEPS, type Step, kindOfStep } from "./steps.ts";
-
-export interface Source { use: string }
 
 /** A series of digests: what it reads, how it is made, what its reader wants. */
 export interface Channel {
@@ -41,6 +41,7 @@ export interface Config {
   channels: Channel[];
   collect: { use: string }[];
   archive: { branch: string };
+  log: LogSettings;
 }
 
 const timezone = (where: string, value: unknown): string => {
@@ -73,14 +74,15 @@ const fields: Fields<Config> = {
     if (value !== 1) throw new Failure(`config: ${where} ${JSON.stringify(value)} is not supported; this program reads version 1`);
     return 1;
   }),
-  timezone: optional(timezone, "UTC"),
-  parallel: optional(whole(1), 2),
-  sources: required(namesOf(anyOf<object>(SOURCES, {}))),
+  timezone: optional(timezone, defaultOf("config", "timezone")),
+  parallel: optional(whole(1), defaultOf("config", "parallel")),
+  sources: required(namesOf(anyOf(SOURCES, sourceFields))),
   models: required(namesOf(object(modelFields))),
-  pipelines: required(namesOf(listOf(anyOf(STEPS, { id: required(name), from: optional(listOf(name), []), enabled: optional(flag, true) })))),
+  pipelines: required(namesOf(listOf(anyOf(STEPS, { id: required(name), from: optional(listOf(name), []), enabled: optional(flag, defaultOf("config", "enabled")) })))),
   channels: required(listOf(object(channelFields))),
   collect: optional(listOf(anyOf<object>(COLLECTORS, {})), []),
-  archive: optional(object({ branch: optional(text, "main") }), { branch: "main" }),
+  archive: section({ branch: optional(text, defaultOf("archive", "branch")) }),
+  log: section(logSettings),
 };
 
 /** What the file defines by name, for references to it. */

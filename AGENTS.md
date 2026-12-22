@@ -214,10 +214,14 @@ A new state path adds its row here and to the README.
 
 ### Conventions
 
-- **Logging.** `log` in `tool/src/common.ts` writes every diagnostic, and to
-  standard error only: the container's runtime collects it, and a file would be
-  state that needs a declared home. It is not yet the interface that the rules ask
-  for; see the known violations.
+- **Logging.** `Logger` in `tool/src/logger.ts` is the interface and says what
+  each level means; `main` makes the one implementation, `stderr-log.ts`, from
+  `log` in the configuration and passes it on. Records go to standard error
+  only, which differs from the shared rule that the destination is configured:
+  the container's runtime collects it, and a file would be state that needs a
+  declared home. Field names: `command`, `channel`, `step`, `date`, `articles`,
+  `error`, `path`, `branch`; a new one is used the same way everywhere.
+- **Numbers and defaults.** In `tool/assets/defaults.json`, read through `defaultOf`.
 - **Function length.** At most 100 lines.
 - **Formats.** Change in place; no old format is kept working.
 
@@ -252,8 +256,18 @@ change to the configuration, build arguments or run-time needs updates the READM
 
 ### Guards
 
+`tool/test/rules.test.ts`, with the known violations of each:
+
+- "a function has at most 100 lines"
+- "only listed modules change files or start programs"
+- "shared modules name no kind of source, step or collector"
+- "numbers and defaults are in assets/defaults.json, not in code"
+- "only the logging adapter and the command line write to the terminal"
+- "a log message is constant, with its values in fields"
+- "no version changes unnoticed"
+
 `tool/test/contract.test.ts` and `tool/test/tool.test.ts` guard the news data
-contract. No test guards the other rules yet; they are kept by review.
+contract.
 
 ### Rules kept by review
 
@@ -261,8 +275,8 @@ contract. No test guards the other rules yet; they are kept by review.
   hosts and the deployment, which is another repository.
 - **One source of truth, one owner per fact, one property per flag, authored
   data stays authored, validation does not re-derive, patterns, errors handled
-  once, no secrets in logs, old forms no longer read.** A test would see text, not
-  what it means.
+  once, no secrets in logs, old forms no longer read.** A test sees text, not what
+  it means; a changed version is caught.
 - **Privacy.** A list of what must not appear would itself publish it. Compare
   what is to be pushed with the real data on the machine that has it.
 - **Images and architectures.** They show in a build, which CI makes.
@@ -275,17 +289,13 @@ contract. No test guards the other rules yet; they are kept by review.
 - `archive`, `indexer`, `publish-web` and `digest` change files directly.
 - `main` names every command and its options.
 - In code: service URLs, the mounts' default paths, the lists of HTML tags in
-  `pull`, and the author of commits in `archive`.
-- Defaults, limits and time-outs are in code.
+  `freshrss`, and the author of commits in `archive`.
 - Parts of the prompts are in code, in `prompt`, `sift` and `write`.
-- There is no logging interface: `log` is a global function that formats values into
-  its message and has neither levels nor fields.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
 - The types of a place, of a reference to an article and of what a prompt needs of
   a channel are written more than once.
-- `config` names the settings of `archive`.
-- `pull` reads FreshRSS itself, whatever kind of source a channel names.
+- `config` names the settings of `archive` and of the log.
 - `graph` and `combine` in `work` switch on the kind of a value.
 - `config` writes a channel's default title and a step's default `from` into what it
   read.

@@ -15,7 +15,9 @@ import { loadConfig } from "../src/config.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
 import * as notify from "../src/notify.ts";
+import type { Api, Item } from "../src/freshrss.ts";
 import * as pull from "../src/pull.ts";
+import { stderrLogger } from "../src/stderr-log.ts";
 import * as store from "../src/store.ts";
 import { contractProblems } from "./contract.ts";
 
@@ -81,7 +83,7 @@ const CONFIG = {
 /** Writes CONFIG with `change` made to it as the configuration. */
 const configure = (change: object) => fs.writeFileSync(dir("config/config.json"), JSON.stringify({ ...CONFIG, ...change }));
 
-const item = (n: number, host = "news.example"): pull.Item => ({
+const item = (n: number, host = "news.example"): Item => ({
   title: `Story ${n}`,
   published: 1790000000 + n,
   canonical: [{ href: `https://${host}/${n}?utm_source=x` }],
@@ -89,10 +91,12 @@ const item = (n: number, host = "news.example"): pull.Item => ({
   summary: { content: `<p>Body ${n}</p><script>x</script>` },
 });
 
-const source = (items: pull.Item[]): pull.Source => ({
+const source = (items: Item[]): Api => ({
   async login() {},
   async *items() { yield* items; },
 });
+
+const log = stderrLogger({ level: "info", format: "text" });
 
 let root = "";
 let saved: NodeJS.ProcessEnv;
@@ -153,17 +157,17 @@ test("configuration rejects unknown keys", () => {
 
 test("digest refuses to run without the shared prompt", async () => {
   fs.rmSync(dir("config/prompts/shared.md"));
-  await pull.run(loadConfig(), "bob", source([item(1)]));
-  await assert.rejects(digest.run(loadConfig(), "bob"), Failure);
+  await pull.run(log, loadConfig(), "bob", source([item(1)]));
+  await assert.rejects(digest.run(log, loadConfig(), "bob"), Failure);
   assert.ok(!fs.existsSync(dir("spool/bob.json")));
 });
 
 test("archive --no-push commits locally and leaves the remote alone", async () => {
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1)]));
-  await digest.run(config, "alice");
+  await pull.run(log, config, "alice", source([item(1)]));
+  await digest.run(log, config, "alice");
   fs.rmSync(dir("secrets/deploy_key"), { force: true });
-  archive.run(config, false);
+  archive.run(log, config, false);
   const local = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
   assert.match(local.stdout, /alice 1/);
   const remote = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
@@ -172,13 +176,13 @@ test("archive --no-push commits locally and leaves the remote alone", async () =
 
 test("archive can require a successful push while keeping the local commit", async () => {
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1)]));
-  await digest.run(config, "alice");
+  await pull.run(log, config, "alice", source([item(1)]));
+  await digest.run(log, config, "alice");
   git(["-C", dir("data"), "remote", "set-url", "origin", dir("missing-remote")]);
-  assert.throws(() => archive.run(config, true, true), /could not push/);
+  assert.throws(() => archive.run(log, config, true, true), /could not push/);
   const local = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
   assert.match(local.stdout, /alice 1/);
-  assert.doesNotThrow(() => archive.run(config));
+  assert.doesNotThrow(() => archive.run(log, config));
 });
 
 /** A file of one kind in the data repository, `<kind>/YYYY/MM/DD/<name>`
@@ -197,11 +201,11 @@ async function stderrOf(fn: () => Promise<unknown>): Promise<string> {
 }
 
 test("codex's output never reaches the log; a failure keeps it in the spool", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
-  assert.doesNotMatch(await stderrOf(() => digest.run(loadConfig(), "alice")), /echoed input/);
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
+  assert.doesNotMatch(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /echoed input/);
   process.env.FAKE_CODEX_FAIL = "1";
-  await pull.run(loadConfig(), "bob", source([item(2)]));
-  const failed = await stderrOf(() => digest.run(loadConfig(), "bob"));
+  await pull.run(log, loadConfig(), "bob", source([item(2)]));
+  const failed = await stderrOf(() => digest.run(log, loadConfig(), "bob"));
   assert.doesNotMatch(failed, /codex broke|echoed input|Body 2/);
   assert.match(fs.readFileSync(dir("spool/bob.write.codex-failure.txt"), "utf8"), /codex broke/);
   assert.ok(!fs.existsSync(dir("spool/bob.json")));
@@ -209,8 +213,8 @@ test("codex's output never reaches the log; a failure keeps it in the spool", as
 
 test("a daily run: pull, digest, archive, index", async () => {
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1), item(2), item(3, "skip.example"), item(1)]));
-  await digest.run(config, "alice");
+  await pull.run(log, config, "alice", source([item(1), item(2), item(3, "skip.example"), item(1)]));
+  await digest.run(log, config, "alice");
 
   const d = read<Digest>(dir("spool/alice.json"));
   assert.deepEqual(d.stats, { pulled: 3, skipped: 1, sent: 2, selected: 2 });
@@ -223,17 +227,17 @@ test("a daily run: pull, digest, archive, index", async () => {
   assert.ok(prompt.indexOf("Output rules") < prompt.indexOf("- World"));
   assert.ok(prompt.indexOf("- World") < prompt.indexOf("Prefer local news."));
 
-  archive.run(config);
+  archive.run(log, config);
   const stored = read<Digest>(inRepo("digests", d.date, "alice.json"));
   assert.equal(stored.articles, undefined);
   const rows = (file: string) => fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(rows(inRepo("articles", d.date.slice(0, 7), `${d.date.slice(8)}.jsonl`)).length, 3);
   assert.deepEqual(rows(inRepo("pulls", d.date, "alice.jsonl")).map((r) => r.status), ["selected", "selected", "skipped"]);
   assert.ok(!fs.existsSync(dir("spool/alice.json")));
-  const log = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
-  assert.match(log.stdout, /alice 2/);
+  const history = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
+  assert.match(history.stdout, /alice 2/);
 
-  indexer.run(config);
+  indexer.run(log, config);
   assert.deepEqual(contractProblems(dir("web/data")), []);
   const { latest } = newsOf("alice").channel;
   assert.equal(latest!.headline, "Story 1");
@@ -248,16 +252,16 @@ test("the pull window continues from the previous digest, up to the cap", () => 
   writeJson(inRepo("digests", yesterday.date, "bob.json"),
     { run: { window: { from: yesterday.iso, to: end.iso } } });
   const today = zoned(now, "UTC").date;
-  assert.equal(pull.pullWindow(config, "bob", now, today), end.ms);
+  assert.equal(pull.pullWindow(log, config, "bob", now, today), end.ms);
   const later = now + 30 * 86400_000;
-  assert.equal(pull.pullWindow(config, "bob", later, "2099-01-01"), later - 7 * 86400_000);
+  assert.equal(pull.pullWindow(log, config, "bob", later, "2099-01-01"), later - 7 * 86400_000);
 });
 
 /** Archives alice's digest of the given stories as that of `days` days ago. */
-async function reportedBefore(days: number, items: pull.Item[]): Promise<string> {
+async function reportedBefore(days: number, items: Item[]): Promise<string> {
   const config = loadConfig();
-  await pull.run(config, "alice", source(items));
-  await digest.run(config, "alice");
+  await pull.run(log, config, "alice", source(items));
+  await digest.run(log, config, "alice");
   const d = read<Digest>(dir("spool/alice.json"));
   const date = zoned(Date.parse(d.date) - days * 86400_000, "UTC").date;
   store.putRun(date, "alice", { ...d, date }, []);
@@ -269,15 +273,15 @@ const statuses = () => fs.readFileSync(dir("spool/alice.pulled.jsonl"), "utf8").
 
 test("an article reported on a recent day is not sent again; codex is told of it", async () => {
   const date = await reportedBefore(3, [item(1)]);
-  await pull.run(loadConfig(), "alice", source([item(1), item(2)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1), item(2)]));
   // A failure keeps what the fake codex echoed, its input, in the spool.
   process.env.FAKE_CODEX_FAIL = "1";
-  await assert.rejects(digest.run(loadConfig(), "alice"), Failure);
+  await assert.rejects(digest.run(log, loadConfig(), "alice"), Failure);
   const input = fs.readFileSync(dir("spool/alice.write.codex-failure.txt"), "utf8");
   assert.ok(input.includes(JSON.stringify({ reported: date, title: "Story 1", note: "n" })));
   assert.doesNotMatch(input, /Body 1/);
   delete process.env.FAKE_CODEX_FAIL;
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /alice: 1 articles reported in the last 3 days/);
+  assert.match(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /info: compared with recent digests step=reported reported=1 days=3/);
   const d = read<Digest>(dir("spool/alice.json"));
   assert.deepEqual(Object.values(d.articles).map((a) => a.title), ["Story 2"]);
   assert.deepEqual(d.stats, { pulled: 2, skipped: 0, sent: 1, selected: 1 });
@@ -286,8 +290,8 @@ test("an article reported on a recent day is not sent again; codex is told of it
 
 test("a day with only reported articles has no digest but records them", async () => {
   await reportedBefore(1, [item(1)]);
-  await pull.run(loadConfig(), "alice", source([item(1)]));
-  await digest.run(loadConfig(), "alice");
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
+  await digest.run(log, loadConfig(), "alice");
   assert.ok(!fs.existsSync(dir("spool/alice.json")));
   assert.deepEqual(statuses(), ["dropped"]);
 });
@@ -296,51 +300,51 @@ test("recent reports leave out the day itself, older days and other people", asy
   const date = await reportedBefore(0, [item(1)]);
   await reportedBefore(4, [item(2)]);
   const older = await reportedBefore(2, [item(3)]);
-  assert.deepEqual(store.recentlyReported("alice", date, 3).map((r) => [r.date, r.title]), [[older, "Story 3"]]);
-  assert.deepEqual(store.recentlyReported("alice", date, 0), []);
-  assert.deepEqual(store.recentlyReported("bob", date, 3), []);
+  assert.deepEqual(store.recentlyReported(log, "alice", date, 3).map((r) => [r.date, r.title]), [[older, "Story 3"]]);
+  assert.deepEqual(store.recentlyReported(log, "alice", date, 0), []);
+  assert.deepEqual(store.recentlyReported(log, "bob", date, 3), []);
 });
 
 test("a damaged recent digest does not stop today's", async () => {
   const date = await reportedBefore(1, [item(1)]);
-  await pull.run(loadConfig(), "alice", source([item(2)]));
+  await pull.run(log, loadConfig(), "alice", source([item(2)]));
   // Damaged only now: pull reads its window from this file and would refuse.
   fs.writeFileSync(inRepo("digests", date, "alice.json"), "<<<<<<< HEAD\n");
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /not compared with today's articles/);
+  assert.match(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /warn: digest not compared with today's articles step=reported date=/);
   assert.equal(read<Digest>(dir("spool/alice.json")).stats.selected, 1);
 });
 
 test("archive keeps a leftover run under its own date", async () => {
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1)]));
-  await digest.run(config, "alice");
+  await pull.run(log, config, "alice", source([item(1)]));
+  await digest.run(log, config, "alice");
   writeJson(dir("spool/alice.json"), { ...read<Digest>(dir("spool/alice.json")), date: "2026-01-02" });
-  archive.run(config, false);
+  archive.run(log, config, false);
   assert.deepEqual(store.digestDates(), ["2026-01-02"]);
   assert.ok(fs.existsSync(inRepo("articles", "2026-01", "02.jsonl")));
   assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "alice.jsonl")));
-  const log = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
-  assert.equal(log.stdout.trim(), "2026-01-02: alice 1");
+  const history = spawnSync("git", ["-C", dir("data"), "log", "--format=%s", "-1"], { encoding: "utf8" });
+  assert.equal(history.stdout.trim(), "2026-01-02: alice 1");
 });
 
 test("archive dates a run with no digest by its pull", async () => {
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1)]));
-  await digest.run(config, "alice");
-  await pull.run(config, "bob", source([]));
+  await pull.run(log, config, "alice", source([item(1)]));
+  await digest.run(log, config, "alice");
+  await pull.run(log, config, "bob", source([]));
   const span = read<pull.SpooledWindow>(dir("spool/bob.window.json"));
   writeJson(dir("spool/bob.window.json"), { ...span, to: "2026-01-02T07:00:00+00:00" });
   fs.copyFileSync(dir("spool/alice.pulled.jsonl"), dir("spool/bob.pulled.jsonl"));
-  archive.run(config, false);
+  archive.run(log, config, false);
   assert.ok(fs.existsSync(inRepo("pulls", "2026-01-02", "bob.jsonl")));
 });
 
 const statusOf = (d: Digest) => d.run.steps!.map((s) => s.status);
 
 test("a note the articles contradict is corrected, and the digest says so", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1), item(2)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1), item(2)]));
   process.env.FAKE_CHECK = "body 1";
-  await digest.run(loadConfig(), "alice");
+  await digest.run(log, loadConfig(), "alice");
   const d = read<Digest>(dir("spool/alice.json"));
   assert.deepEqual(d.sections[0]!.items.map((i) => i.note), ["right", "n"], "only story 1 has the quote");
   assert.equal(d.highlights[0]!.why, "w");
@@ -349,10 +353,10 @@ test("a note the articles contradict is corrected, and the digest says so", asyn
 });
 
 test("a digest is kept as written when codex fails to check it", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_CHECK_FAIL = "1";
-  const text = await stderrOf(() => digest.run(loadConfig(), "alice"));
-  assert.match(text, /check-notes failed, going on without it/);
+  const text = await stderrOf(() => digest.run(log, loadConfig(), "alice"));
+  assert.match(text, /warn: step failed, going on without it step=check-notes error=/);
   assert.doesNotMatch(text, /check broke|Body 1/);
   const d = read<Digest>(dir("spool/alice.json"));
   assert.equal(d.sections[0]!.items[0]!.note, "n");
@@ -364,17 +368,17 @@ test("a digest is kept as written when codex fails to check it", async () => {
 
 test("an answer to the check without the form asked for does not cost the digest", async () => {
   for (const answer of ["null", "{}", '{"edits":[null]}', '{"edits":[{"i":0}]}']) {
-    await pull.run(loadConfig(), "alice", source([item(1)]));
+    await pull.run(log, loadConfig(), "alice", source([item(1)]));
     process.env.FAKE_CHECK_ANSWER = answer;
-    await digest.run(loadConfig(), "alice");
+    await digest.run(log, loadConfig(), "alice");
     assert.deepEqual(statusOf(read<Digest>(dir("spool/alice.json"))).slice(2), ["failed", "failed"], answer);
   }
 });
 
 test("the digest is in the spool before it is checked", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_CHECK_SAVED = dir("spool/alice.json");
-  await digest.run(loadConfig(), "alice");
+  await digest.run(log, loadConfig(), "alice");
   const during = read<Digest>(dir("spool/alice.json.during"));
   assert.equal(during.sections[0]!.items[0]!.note, "n");
   assert.equal(during.run.steps!.length, 2);
@@ -383,16 +387,16 @@ test("the digest is in the spool before it is checked", async () => {
 
 test("a check that hangs ends at its own limit", async () => {
   configure({ models: { main: {}, checker: { timeout: 1 } } });
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_CHECK_HANG = "1";
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /check-summaries failed, going on without it: codex did not finish in 1 seconds/);
+  assert.match(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /step failed, going on without it step=check-summaries error="codex did not finish in 1 seconds/);
   assert.deepEqual(statusOf(read<Digest>(dir("spool/alice.json"))).slice(2), ["failed", "failed"]);
 });
 
 test("a digest records its pipeline: each step, its model and what was left", async () => {
   configure({ models: { main: { model: "example-model", reasoning_effort: "low" }, checker: {} } });
-  await pull.run(loadConfig(), "alice", source([item(1)]));
-  await digest.run(loadConfig(), "alice");
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
+  await digest.run(log, loadConfig(), "alice");
   const { run } = read<Digest>(dir("spool/alice.json"));
   assert.equal(run.pipeline, "daily");
   assert.deepEqual(run.steps!.map(({ seconds: _s, prompt_sha256: _p, ...s }) => s)[1],
@@ -403,10 +407,10 @@ test("a digest records its pipeline: each step, its model and what was left", as
 });
 
 test("a pipeline runs only the steps switched on, and digest sees the change without another pull", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   configure({ pipelines: { daily: CONFIG.pipelines.daily.map((s) => ({ ...s, enabled: s.use === "write" })) } });
-  const text = await stderrOf(() => digest.run(loadConfig(), "alice"));
-  assert.doesNotMatch(text, /to compare with|changed after pull/);
+  const text = await stderrOf(() => digest.run(log, loadConfig(), "alice"));
+  assert.doesNotMatch(text, /compared with|changed after pull/);
   assert.deepEqual(read<Digest>(dir("spool/alice.json")).run.steps!.map((s) => s.id), ["write"]);
 });
 
@@ -416,12 +420,12 @@ const sifting = { pipelines: { daily: [
 
 test("sift keeps some of the articles, and the record says which step left out the others", async () => {
   configure(sifting);
-  await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
-  await digest.run(loadConfig(), "alice");
+  await pull.run(log, loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+  await digest.run(log, loadConfig(), "alice");
   const d = read<Digest>(dir("spool/alice.json"));
   assert.deepEqual(d.stats, { pulled: 4, skipped: 0, sent: 2, selected: 2 });
   assert.deepEqual(d.run.steps!.map((s) => [s.id, s.articles]), [["reported", 4], ["sift", 2], ["write", 2]]);
-  archive.run(loadConfig(), false);
+  archive.run(log, loadConfig(), false);
   const rows = fs.readFileSync(inRepo("pulls", d.date, "alice.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(rows.map(({ article: _a, ...r }) => r),
     [{ status: "selected" }, { status: "selected" }, { status: "dropped", by: ["sift"] }, { status: "dropped", by: ["sift"], same_as: rows[0].article }]);
@@ -430,9 +434,9 @@ test("sift keeps some of the articles, and the record says which step left out t
 
 test("when sift fails, everything goes on to write", async () => {
   configure(sifting);
-  await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+  await pull.run(log, loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
   process.env.FAKE_SIFT_FAIL = "1";
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /sift failed, going on without it/);
+  assert.match(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /step failed, going on without it step=sift/);
   assert.equal(read<Digest>(dir("spool/alice.json")).stats.sent, 4);
 });
 
@@ -440,9 +444,9 @@ test("an answer to sift without the form asked for sends everything on to write"
   configure(sifting);
   const title = "Story 1";
   for (const answer of ["null", "{}", '{"events":[null]}', `{"events":[{"keep":[{"ref":0,"title":"${title}"}]}]}`, '{"events":[{"keep":[{"ref":0,"title":null}],"same":[]}]}']) {
-    await pull.run(loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
+    await pull.run(log, loadConfig(), "alice", source([1, 2, 3, 4].map((n) => item(n))));
     process.env.FAKE_SIFT_ANSWER = answer;
-    await digest.run(loadConfig(), "alice");
+    await digest.run(log, loadConfig(), "alice");
     const d = read<Digest>(dir("spool/alice.json"));
     assert.deepEqual([statusOf(d), d.stats.sent], [["done", "failed", "done"], 4], answer);
   }
@@ -450,30 +454,30 @@ test("an answer to sift without the form asked for sends everything on to write"
 
 test("a helper of codex that outlives it does not hold up the digest", async () => {
   configure({ pipelines: { daily: [{ id: "write", use: "write", model: "main" }] } });
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   process.env.FAKE_HELPER = "1";
   const began = Date.now();
-  await digest.run(loadConfig(), "alice");
+  await digest.run(log, loadConfig(), "alice");
   assert.ok(Date.now() - began < 10_000);
   assert.equal(read<Digest>(dir("spool/alice.json")).stats.selected, 1);
 });
 
 test("digest says so when the source was changed after pull, an earlier call", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   configure({ channels: [channel("alice", { source: { name: "rss", account: "alice", skip_feeds: ["other.example"] } })] });
-  assert.match(await stderrOf(() => digest.run(loadConfig(), "alice")), /alice: its source was changed after pull/);
+  assert.match(await stderrOf(() => digest.run(log, loadConfig(), "alice")), /warn: source changed after pull/);
 });
 
 test("codex missing leaves no failure file", async () => {
-  await pull.run(loadConfig(), "alice", source([item(1)]));
+  await pull.run(log, loadConfig(), "alice", source([item(1)]));
   process.env.PATH = dir("empty");
-  await assert.rejects(digest.run(loadConfig(), "alice"), /codex not found/);
+  await assert.rejects(digest.run(log, loadConfig(), "alice"), /codex not found/);
   assert.ok(!fs.readdirSync(dir("spool")).some((f) => f.endsWith(".codex-failure.txt")));
 });
 
 test("notify refuses a URL with credentials without repeating it", async () => {
   for (const url of ["http://u:t0k@127.0.0.1/", "file:///t0k", "t0k"]) {
-    await assert.rejects(notify.run(url), (e) => e instanceof Failure && !e.message.includes("t0k"));
+    await assert.rejects(notify.run(log, url), (e) => e instanceof Failure && !e.message.includes("t0k"));
   }
 });
 
@@ -487,8 +491,8 @@ test("notify POSTs once and fails on an error status", async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
-    assert.doesNotMatch(await stderrOf(() => notify.run(`${base}/ok?token=t0k`)), /t0k/);
-    await assert.rejects(notify.run(`${base}/bad`), (e) => e instanceof Failure && !e.message.includes("/bad"));
+    assert.doesNotMatch(await stderrOf(() => notify.run(log, `${base}/ok?token=t0k`)), /t0k/);
+    await assert.rejects(notify.run(log, `${base}/bad`), (e) => e instanceof Failure && !e.message.includes("/bad"));
   } finally {
     server.close();
   }
@@ -516,19 +520,19 @@ test("archive rebases onto commits another host pushed, then pushes", async () =
   git(["-C", other, "push", "-q", "origin", "HEAD:main"]);
 
   const config = loadConfig();
-  await pull.run(config, "alice", source([item(1)]));
-  await digest.run(config, "alice");
-  archive.run(config);
-  const log = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
-  assert.match(log.stdout, /alice 1/);
-  assert.match(log.stdout, /from another host/);
+  await pull.run(log, config, "alice", source([item(1)]));
+  await digest.run(log, config, "alice");
+  archive.run(log, config);
+  const history = spawnSync("git", ["-C", dir("remote"), "log", "--format=%s", "main"], { encoding: "utf8" });
+  assert.match(history.stdout, /alice 1/);
+  assert.match(history.stdout, /from another host/);
 });
 
 test("archive commits nothing on a day with no digest", () => {
   writeJson(dir("spool/weather.json"), { version: 1, date: zoned(Date.now(), "UTC").date, places: [] });
-  archive.run(loadConfig(), false);
-  const log = spawnSync("git", ["-C", dir("data"), "log", "--oneline"], { encoding: "utf8" });
-  assert.equal(log.stdout.trim(), "");
+  archive.run(log, loadConfig(), false);
+  const history = spawnSync("git", ["-C", dir("data"), "log", "--oneline"], { encoding: "utf8" });
+  assert.equal(history.stdout.trim(), "");
   assert.ok(fs.existsSync(dir("spool/weather.json")));
 });
 
@@ -566,7 +570,7 @@ test("index publishes every person, configured first, and every month", () => {
   putDigest("alice", "2026-01-30");
   putDigest("alice", "2026-01-31");
   putDigest("alice", "2026-02-01");
-  indexer.run(loadConfig());
+  indexer.run(log, loadConfig());
   assert.deepEqual(contractProblems(dir("web/data")), []);
   assert.deepEqual(read<NewsIndex>(dir("web/data/index.json")).channels.map((c) => c.id), ["alice", "bob", "zoe"]);
   const { channel } = newsOf("alice");
@@ -593,7 +597,7 @@ test("index leaves out what is unknown, unsafe or without metadata", () => {
       a3: metadata("Spaced", { url: "https://news.example/the bridge", site: "" }),
     },
   });
-  indexer.run(loadConfig());
+  indexer.run(log, loadConfig());
   assert.deepEqual(contractProblems(dir("web/data")), []);
   const { version: _v, channel: _c, generated_at: _g, ...issue } = newsOf("alice").issue!;
   assert.deepEqual(issue, {
@@ -615,16 +619,16 @@ test("index never changes a published file; only what differs gets a new name", 
   putDigest("alice", "2026-01-31");
   putDigest("alice", "2026-02-01");
   putDigest("bob", "2026-02-01");
-  indexer.run(config);
+  indexer.run(log, config);
   const before = published();
   const [alice, bob] = [newsOf("alice"), newsOf("bob")];
   const inode = fs.statSync(alice.file).ino;
-  indexer.run(config);
+  indexer.run(log, config);
   assert.deepEqual([...published().keys()], [...before.keys()], "the same digests give the same files");
   assert.equal(fs.statSync(alice.file).ino, inode, "a file already there is not written again");
 
   putDigest("alice", "2026-02-01", { generated_at: "2026-02-01T09:00:00Z" });
-  indexer.run(config);
+  indexer.run(log, config);
   assert.deepEqual(contractProblems(dir("web/data")), []);
   const after = published();
   for (const [file, content] of before) {
@@ -643,20 +647,20 @@ test("index publishes the rest when a stored file is damaged, then fails", () =>
   const damaged = inRepo("articles", "2026-01", "30.jsonl");
   const whole = fs.readFileSync(damaged, "utf8");
   fs.appendFileSync(damaged, "<<<<<<< HEAD\n");
-  assert.throws(() => indexer.run(config), (e) => e instanceof Failure && /1 digests could not be read/.test(e.message));
+  assert.throws(() => indexer.run(log, config), (e) => e instanceof Failure && /1 digests could not be read/.test(e.message));
   assert.deepEqual(contractProblems(dir("web/data")), []);
   assert.deepEqual(newsOf("alice").channel.archives.map((a) => a.issues), [1]);
   assert.ok(newsOf("bob").issue);
   fs.writeFileSync(damaged, whole);
-  indexer.run(config);
+  indexer.run(log, config);
   assert.deepEqual(newsOf("alice").channel.archives.map((a) => a.issues), [2]);
 });
 
 test("index repairs a file that a power loss cut short", () => {
   putDigest("alice", "2026-01-31");
-  indexer.run(loadConfig());
+  indexer.run(log, loadConfig());
   fs.truncateSync(newsOf("alice").issueFile!, 0);
-  indexer.run(loadConfig());
+  indexer.run(log, loadConfig());
   assert.deepEqual(contractProblems(dir("web/data")), []);
 });
 
@@ -668,21 +672,21 @@ test("index deletes a file a day after nothing leads to it, not before", () => {
   };
   putDigest("alice", "2026-01-30");
   putDigest("alice", "2026-01-31");
-  indexer.run(config);
+  indexer.run(log, config);
   const old = newsOf("alice").issueFile!;
   const other = dir("web/data/latest.json");
   fs.writeFileSync(other, "{}");
   ago(other, 1000);
 
   fs.rmSync(inRepo("digests", "2026-01-31", "alice.json"));
-  indexer.run(config);
+  indexer.run(log, config);
   assert.equal(newsOf("alice").channel.latest!.date, "2026-01-30");
   assert.ok(fs.existsSync(old), "kept, however old it is, when it has only just gone out of use");
   ago(old, 23);
-  indexer.run(config);
+  indexer.run(log, config);
   assert.ok(fs.existsSync(old));
   ago(old, 25);
-  indexer.run(config);
+  indexer.run(log, config);
   assert.ok(!fs.existsSync(old));
   assert.ok(fs.existsSync(other), "only channels/ is cleaned");
   assert.deepEqual(contractProblems(dir("web/data")), []);
@@ -691,14 +695,14 @@ test("index deletes a file a day after nothing leads to it, not before", () => {
 test("index keeps a file that comes back into use", () => {
   const config = loadConfig();
   putDigest("alice", "2026-01-31");
-  indexer.run(config);
+  indexer.run(log, config);
   const file = newsOf("alice").issueFile!;
   putDigest("alice", "2026-01-31", { summary: "other" });
-  indexer.run(config);
+  indexer.run(log, config);
   putDigest("alice", "2026-01-31");
-  indexer.run(config);
+  indexer.run(log, config);
   assert.equal(newsOf("alice").issueFile, file);
   putDigest("alice", "2026-01-31", { summary: "other" });
-  indexer.run(config);
+  indexer.run(log, config);
   assert.ok(Date.now() - fs.statSync(file).mtimeMs < 60_000, "its day starts again");
 });

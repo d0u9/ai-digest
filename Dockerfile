@@ -14,6 +14,8 @@ COPY contract contract
 COPY shared shared
 COPY tool tool
 COPY web web
+# The tests compare these with the code.
+COPY AGENTS.md DESIGN.md OWNERSHIP.md README.md Dockerfile ./
 RUN npm test --workspace tool && npm run build
 
 # codex: the newest stable release when the image is built, not pinned. ADD asks

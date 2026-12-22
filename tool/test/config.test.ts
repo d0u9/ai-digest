@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { collect } from "../src/collect.ts";
 import { Failure, writeJson, zoned } from "../src/common.ts";
 import { checkedConfig, loadConfig, ordered, sourceKey, stepsOf } from "../src/config.ts";
+import { stderrLogger } from "../src/stderr-log.ts";
 
 const EXAMPLE = {
   version: 1,
@@ -16,6 +17,7 @@ const EXAMPLE = {
   pipelines: { daily: [{ id: "write", use: "write", model: "main" }] },
   channels: [{ id: "alice", source: { name: "rss", account: "alice" }, pipeline: "daily", instructions: ["shared.md"] }],
 };
+const log = stderrLogger({ level: "error", format: "text" });
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-digest-config-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -33,6 +35,7 @@ test("what is left out has its default", () => {
   const config = load({});
   assert.equal(config.timezone, "UTC");
   assert.equal(config.parallel, 2);
+  assert.deepEqual(config.log, { level: "info", format: "text" });
   assert.deepEqual(config.archive, { branch: "main" });
   assert.deepEqual(config.models.main, { model: "example-model", reasoning_effort: null, timeout: 900 });
   assert.deepEqual(config.sources.rss, {
@@ -74,6 +77,8 @@ test("a mistake is an error that says where it is", () => {
     [daily({ ...write, from: ["write"] }), /no earlier step is named "write"/],
     [daily({ ...write, id: "pulled" }), /cannot be a step's id/],
     [daily(sift, { ...write, from: ["pulled"] }), /nothing takes the articles of sift/],
+    [{ log: { level: "loud" } }, /log\.level must be one of debug, info, warn, error/],
+    [daily({ ...sift, least_kept: 2 }, write), /least_kept must be a number from 0 to 1/],
     [{ parallel: 0 }, /parallel must be a whole number, at least 1/],
     [daily(write, { id: "reported", use: "drop-reported" }), /reported \(drop-reported\) takes articles, but write gives digest/],
     [{ collect: [{ use: "weather", places: [{ name: "Springfield" }] }] }, /collect\[0\]\.places\[0\]\.latitude is required/],
@@ -135,12 +140,30 @@ test("a later call of the day fetches nothing that an earlier one saved", async 
   try {
     writeJson(path.join(root, "weather.json"), { date: moment.date, places: [place] });
     const wanted = (places: object[]) => load({ collect: [{ use: "weather", places }] }).collect;
-    await collect(wanted([place]), moment);
+    await collect(log, wanted([place]), moment);
     assert.equal(fetched.length, 0);
-    await collect(wanted([place, { ...place, name: "Shelbyville" }]), moment);
+    await collect(log, wanted([place, { ...place, name: "Shelbyville" }]), moment);
     assert.equal(fetched.length, 1, "a place added since is fetched the same day");
   } finally {
     globalThis.fetch = real;
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
+});
+
+test("a log record has a level, its message and named fields", () => {
+  const write = process.stderr.write, lines: string[] = [];
+  process.stderr.write = ((line: string) => { lines.push(line); return true; }) as typeof process.stderr.write;
+  try {
+    const text = stderrLogger({ level: "warn", format: "text" }).with({ command: "pull" });
+    text.info("not shown");
+    text.warn("a message", { channel: "alice", path: "a b", count: 2, none: undefined });
+    stderrLogger({ level: "debug", format: "json" }, { command: "pull" }).debug("a message", { count: 2 });
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.equal(lines[0], 'warn: a message command=pull channel=alice path="a b" count=2\n');
+  const { time, ...record } = JSON.parse(lines[1]!) as Record<string, unknown>;
+  assert.ok(typeof time === "string");
+  assert.deepEqual(record, { level: "debug", message: "a message", command: "pull", count: 2 });
+  assert.equal(lines.length, 2);
 });

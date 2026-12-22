@@ -10,7 +10,8 @@ a second caller needs something that has none. No test checks this table yet.
 | Declare a setting | `Fields` of its kind, with the readers in `tool/src/fields.ts` | A check in `config.ts` or in a command |
 | Add a kind of source, step or collector | An entry in `SOURCES`, `STEPS` or `COLLECTORS` | A `switch` on `use` |
 | Report an expected error | Throw `Failure` from `tool/src/common.ts` | `process.exit` in a command |
-| Write a diagnostic | `log` in `tool/src/common.ts` | `console.*`, `process.stderr` |
+| Write a diagnostic | The `Logger` a function is given (`tool/src/logger.ts`) | `console.*`, `process.stderr`, values in the message |
+| Set a default, limit or time-out | `tool/assets/defaults.json`, read with `defaultOf` in `tool/src/defaults.ts` | A number in code |
 | Read or write JSON and JSON Lines | `readJson`, `readJsonl`, `writeJson`, `writeJsonl` in `tool/src/common.ts` | `fs.writeFileSync` |
 | Read or write the data repository | `tool/src/store.ts` | Paths built by a command |
 | Ask codex something | `runCodex` in `tool/src/codex.ts` | Another `spawnSync("codex")` |

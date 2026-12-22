@@ -7,6 +7,7 @@ import type { Channel, Config } from "../src/config.ts";
 import { limiter, runGraph } from "../src/graph.ts";
 import type { Spooled } from "../src/pull.ts";
 import { type Sifted, apply } from "../src/sift.ts";
+import { stderrLogger } from "../src/stderr-log.ts";
 import { type Articles, type Draft, bodyOf, combine } from "../src/work.ts";
 
 const article = (id: string, feed = "Example"): Spooled => ({
@@ -56,10 +57,10 @@ test("sift keeps what a number or a title names, and counts the feeds of an even
 test("a step's seconds leave out the wait for its turn", async () => {
   const models = { m: { model: null, reasoning_effort: null, timeout: 0 } };
   const step = (id: string, use: string, from: string, more: object) => ({ id, use, from: [from], enabled: true, model: "m", instructions: [], ...more });
-  const steps = [step("write", "write", "pulled", { select: null }), step("one", "check", "write", { target: "notes" }), step("two", "check", "write", { target: "summaries" })];
+  const steps = [step("write", "write", "pulled", { select: null }), step("one", "check", "write", { target: "notes", min_quote: 5, most_cut: 0.5 }), step("two", "check", "write", { target: "summaries", min_quote: 5, most_cut: 0.5 })];
   const answer = { summary: "s", highlights: [], groups: [{ title: "G", summary: "g", items: [{ ref: 0, title: "Title of a", note: "n" }] }] };
   const { runs } = await runGraph(steps, list("a"), {
-    config: { parallel: 1, models } as unknown as Config, channel: { id: "alice", sections: [], instructions: [] } as unknown as Channel, date: "2026-01-02",
+    config: { parallel: 1, models } as unknown as Config, channel: { id: "alice", sections: [], instructions: [] } as unknown as Channel, date: "2026-01-02", log: stderrLogger({ level: "error", format: "text" }),
     ask: ({ use }) => async <T>() => {
       if (use === "write") return answer as T;
       await new Promise((r) => setTimeout(r, 1000));

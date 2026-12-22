@@ -26,6 +26,7 @@ function test<T>(want: string, ok: (value: unknown) => boolean): Reader<T> {
 
 export const text = test<string>("a non-empty string", (v) => typeof v === "string" && v.trim() !== "");
 export const flag = test<boolean>("true or false", (v) => typeof v === "boolean");
+export const share = test<number>("a number from 0 to 1", (v) => typeof v === "number" && v >= 0 && v <= 1);
 export const number = test<number>("a number", (v) => typeof v === "number");
 export const whole = (least: number) =>
   test<number>(`a whole number, at least ${least}`, (v) => Number.isInteger(v) && (v as number) >= least);
@@ -86,6 +87,10 @@ export function object<T extends object>(fields: Fields<T>): Reader<T> {
     })) as T;
   };
 }
+
+/** A part of the file that may be left out: its fields then have their defaults. */
+export const section = <T extends object>(fields: Fields<T>): Field<T> =>
+  ({ read: object(fields), fallback: object(fields)("", {}, {}) });
 
 /** One of several kinds of a thing, which `use` chooses, with its own fields. */
 export interface Kind<T extends object> { use: string; fields: Fields<T> }

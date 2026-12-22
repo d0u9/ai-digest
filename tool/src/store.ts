@@ -16,10 +16,9 @@ import path from "node:path";
 import type {
   ArticleRow, Digest, Markets, PullRow, PulledArticle, Series, StoredDigest, StoredMarkets, Weather,
 } from "../../shared/types.ts";
-import { dirs, log, readJson, readJsonl, writeJson, writeJsonl } from "./common.ts";
-
-/** How many days of history `markets` rebuilds for a trend line. */
-const HISTORY_DAYS = 31;
+import { dirs, readJson, readJsonl, writeJson, writeJsonl } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import type { Logger } from "./logger.ts";
 
 const root = (): string => dirs.data;
 
@@ -147,14 +146,14 @@ export interface Reported {
  * first. The date's own digest is left out: a run that replaces it must be
  * free to report the same articles again. A digest that cannot be read is
  * logged and left out: a possible repeat is better than no news today. */
-export function recentlyReported(user: string, date: string, days: number): Reported[] {
+export function recentlyReported(log: Logger, user: string, date: string, days: number): Reported[] {
   const from = new Date(Date.parse(date) - days * 86400_000).toISOString().slice(0, 10);
   return digestDates().filter((d) => d >= from && d < date).flatMap((d) => {
     let digest: Digest | null = null;
     try {
       digest = readDigest(d, user);
     } catch (e) {
-      log("digest", `${user} ${d}: not compared with today's articles: ${(e as Error).message}`);
+      log.warn("digest not compared with today's articles", { date: d, error: (e as Error).message });
     }
     if (!digest) return [];
     // An article is usually both a highlight and an item; its note wins.
@@ -175,11 +174,11 @@ export function readStoredMarkets(date: string): StoredMarkets | null {
 }
 
 /** A day's markets with each value's history: its value on each of the
- * days before, up to HISTORY_DAYS of them, oldest first, then this one. */
+ * days before, up to `stored_days` of them, oldest first, then this one. */
 export function readMarkets(date: string): Markets | null {
   const day = readStoredMarkets(date);
   if (!day) return null;
-  const before = dates("markets", ".json").filter((d) => d <= date).slice(-HISTORY_DAYS)
+  const before = dates("markets", ".json").filter((d) => d <= date).slice(-defaultOf<number>("markets", "stored_days"))
     .flatMap((d) => (d === date ? [day] : [readStoredMarkets(d)!]));
   const series = (value: (m: StoredMarkets) => number | undefined): Series =>
     before.flatMap((m) => {

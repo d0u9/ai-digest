@@ -6,9 +6,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { Failure, dirs, log } from "./common.ts";
+import { Failure, dirs } from "./common.ts";
+import type { Logger } from "./logger.ts";
 
-export function run(): void {
+export function run(log: Logger): void {
   const source = dirs.appWeb;
   if (!fs.existsSync(path.join(source, "index.html"))) throw new Failure(`no pages in ${source}`);
   fs.mkdirSync(dirs.web, { recursive: true });
@@ -24,5 +25,5 @@ export function run(): void {
       fs.rmSync(path.join(dirs.web, name), { recursive: true, force: true });
     }
   }
-  log("publish-web", `published ${shipped.size} entries to ${dirs.web}`);
+  log.info("pages published", { entries: shipped.size, path: dirs.web });
 }

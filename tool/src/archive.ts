@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Digest, Markets, PulledArticle, Weather } from "../../shared/types.ts";
-import { ASSETS, Failure, dirs, log, readJson, readJsonl } from "./common.ts";
+import { ASSETS, Failure, dirs, readJson, readJsonl } from "./common.ts";
+import type { Logger } from "./logger.ts";
 import { type Config, now } from "./config.ts";
 import type { SpooledWindow } from "./pull.ts";
 import { promptFile, putMarkets, putRun, putWeather, readStoredDigest } from "./store.ts";
@@ -93,25 +94,25 @@ function message(config: Config, date: string): string {
  * files have their own paths, so the rebase only conflicts when two hosts
  * wrote the same person's same day; then it is undone and reported.
  */
-function pushRebasing(branch: string, env: NodeJS.ProcessEnv): boolean {
+function pushRebasing(log: Logger, branch: string, env: NodeJS.ProcessEnv): boolean {
   const push = () => git(["push", "--quiet", "origin", `HEAD:${branch}`], { check: false, env });
   let pushed = push();
   if (pushed.status === 0) return true;
   if (git(["fetch", "--quiet", "origin", branch], { check: false, env }).status === 0) {
     if (git(["rebase", "--quiet", `origin/${branch}`], { check: false }).status === 0) {
-      log("archive", `rebased onto origin/${branch}`);
+      log.info("rebased onto the remote", { branch });
       pushed = push();
       if (pushed.status === 0) return true;
     } else {
       git(["rebase", "--abort"], { check: false });
-      log("archive", `rebase onto origin/${branch} conflicts; resolve it in ${dirs.data} by hand`);
+      log.error("rebase conflicts; resolve it by hand", { branch, path: dirs.data });
     }
   }
-  log("archive", `push failed; the commit stays local: ${pushed.stderr.trim()}`);
+  log.error("push failed; the commit stays local", { branch, error: pushed.stderr.trim() });
   return false;
 }
 
-export function run(config: Config, push = true, requirePush = false): void {
+export function run(log: Logger, config: Config, push = true, requirePush = false): void {
   if (!fs.existsSync(path.join(dirs.data, ".git"))) {
     throw new Failure(`${dirs.data} is not a clone of the data repository`);
   }
@@ -122,25 +123,25 @@ export function run(config: Config, push = true, requirePush = false): void {
   // the spool, for a later run that day to commit with a digest.
   const anyDigest = config.channels.some((c) => fs.existsSync(path.join(dirs.spool, `${c.id}.json`)));
   if (!anyDigest) {
-    log("archive", "no digest in the spool; nothing to commit");
+    log.info("no digest in the spool; nothing to commit");
   } else {
     const { done, dates } = storeSpool(config, today);
     git(["add", "--all", "--", "."]);
     if (git(["diff", "--cached", "--quiet"], { check: false }).status === 0) {
-      log("archive", "nothing new to commit");
+      log.info("nothing new to commit");
     } else {
       git(["commit", "--quiet", "-m", dates.map((d) => message(config, d)).join("; ")]);
-      log("archive", `committed ${done.length} files for ${dates.join(", ")}`);
+      log.info("committed", { files: done.length, dates: dates.join(",") });
     }
     // Only now, once they are committed, do the spool files go.
     for (const source of done) fs.rmSync(source);
   }
 
   if (!env) {
-    log("archive", "push skipped (--no-push); the commit stays local");
+    log.info("push skipped by --no-push; the commit stays local");
     return;
   }
-  if (!pushRebasing(config.archive.branch, env) && requirePush) {
+  if (!pushRebasing(log, config.archive.branch, env) && requirePush) {
     throw new Failure("could not push the archive to the remote");
   }
 }

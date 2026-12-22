@@ -8,8 +8,10 @@
 
 import path from "node:path";
 import type { Correction } from "../../shared/types.ts";
-import { ASSETS, Failure, fold, log, mostlyIn, readJson, readText } from "./common.ts";
-import { oneOf, reference, required } from "./fields.ts";
+import { ASSETS, Failure, fold, mostlyIn, readJson, readText } from "./common.ts";
+import { defaultOf } from "./defaults.ts";
+import type { Logger } from "./logger.ts";
+import { oneOf, optional, reference, required, share, whole } from "./fields.ts";
 import type { Spooled } from "./pull.ts";
 import { jsonLines } from "./prompt.ts";
 import type { StepKind } from "./steps.ts";
@@ -38,9 +40,15 @@ export interface Edit {
 
 export type Ask = (prompt: string, input: string, schema: unknown) => Promise<unknown>;
 
-/** The shortest quotation, in letters and digits, that says something: a
- * lone "5%" is found in almost any article. */
-const MIN_QUOTE = 5;
+/** How much an edit may do, and what its evidence needs. */
+export interface Limits {
+  /** The shortest quotation, in letters and digits, that says something: a
+   * lone "5%" is found in almost any article. */
+  min_quote: number;
+  /** The largest share of a text that may be cut out: more, and what is left
+   * says nothing. */
+  most_cut: number;
+}
 
 /** The edits in codex's answer. Its form is codex's word only, and a check
  * that cannot be read must not cost the digest. */
@@ -82,16 +90,15 @@ function sameScript(a: string, b: string): boolean {
  * is in a source. A contradicted claim is replaced, if the quotation has every
  * number the edit brings in. An unsupported one is taken out, if that can be
  * looked up: the sources lack most of it, in a passage it was not translated
- * from. The model alone too often calls a faithful translation unsupported.
- * More than half of a text is never taken out: what is left says nothing. */
-export function applyEdit(text: string, sources: string[], edit: Edit): string | null {
+ * from. The model alone too often calls a faithful translation unsupported. */
+export function applyEdit(text: string, sources: string[], edit: Edit, limits: Limits): string | null {
   const { kind, claim, quote, replacement } = edit;
   const said = fold(claim), quoted = fold(quote), [before, after, more] = text.split(claim);
   if (said === "" || before === undefined || after === undefined || more !== undefined) return null;
-  if (quoted.length < MIN_QUOTE || !sources.some((s) => s.includes(quoted))) return null;
+  if (quoted.length < limits.min_quote || !sources.some((s) => s.includes(quoted))) return null;
   if (kind === "unsupported") {
     const found = sources.some((s) => s.includes(said) || mostlyIn(said, s));
-    const most = said.length * 2 > fold(text).length;
+    const most = said.length > fold(text).length * limits.most_cut;
     return replacement.trim() || found || most || !sameScript(claim, quote) ? null : without(text, claim);
   }
   const known = [...numbers(claim), ...numbers(quote)];
@@ -102,7 +109,7 @@ export function applyEdit(text: string, sources: string[], edit: Edit): string |
 
 /** Checks statements in one question; returns what it corrected. */
 export async function checkStatements(
-  statements: Statement[], articles: Spooled[], reported: Reported[], ask: Ask,
+  statements: Statement[], articles: Spooled[], reported: Reported[], limits: Limits, ask: Ask, log: Logger,
 ): Promise<Correction[]> {
   const wanted = new Set(statements.flatMap((s) => s.articles));
   const used = articles.filter((a) => wanted.has(a.article));
@@ -123,14 +130,14 @@ export async function checkStatements(
     let after = s.text;
     const problems: Correction["problems"] = [];
     for (const e of edits.filter((x) => x.i === i)) {
-      const edited = applyEdit(after, sourcesOf(s), e);
+      const edited = applyEdit(after, sourcesOf(s), e, limits);
       if (edited === null) { refused++; continue; }
       after = edited;
       problems.push({ kind: e.kind, claim: e.claim });
     }
     return problems.length ? [{ at: s.at, before: s.text, after, problems }] : [];
   });
-  if (edits.length) log("check", `${corrections.length} texts corrected, ${refused} edits refused for lack of evidence`);
+  log.info("texts checked", { statements: statements.length, corrected: corrections.length, refused });
   return corrections;
 }
 
@@ -147,16 +154,21 @@ export function statementsOf(body: Body, target: Target): Statement[] {
   return found;
 }
 
-export const check: StepKind<{ model: string; target: Target }, Draft, Draft> = {
+export const check: StepKind<{ model: string; target: Target } & Limits, Draft, Draft> = {
   use: "check",
   takes: "digest",
   gives: "digest",
   optional: true,
-  fields: { model: required(reference("models")), target: required(oneOf("notes", "summaries")) },
-  async run({ model, target }, draft, { config, ask }) {
+  fields: {
+    model: required(reference("models")),
+    target: required(oneOf("notes", "summaries")),
+    min_quote: optional(whole(1), defaultOf("check", "min_quote")),
+    most_cut: optional(share, defaultOf("check", "most_cut")),
+  },
+  async run({ model, target, ...limits }, draft, { config, ask, log }) {
     const { items, reported } = draft.source;
-    const found = await checkStatements(statementsOf(bodyOf(draft), target), items.map((i) => i.article), reported,
-      (prompt, input, schema) => ask(config.models[model]!, prompt, input, schema));
+    const found = await checkStatements(statementsOf(bodyOf(draft), target), items.map((i) => i.article), reported, limits,
+      (prompt, input, schema) => ask(config.models[model]!, prompt, input, schema), log);
     return { value: { ...draft, corrections: [...draft.corrections, ...found] } };
   },
 };

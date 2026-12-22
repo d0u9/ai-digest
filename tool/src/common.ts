@@ -28,10 +28,6 @@ export const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 /** An error to report in one line and exit on, without a stack trace. */
 export class Failure extends Error {}
 
-export function log(command: string, message: string): void {
-  process.stderr.write(`ai-digest ${command}: ${message}\n`);
-}
-
 /** Text reduced to its letters and digits, to compare what a model copied
  * with the original: spacing, punctuation, width and case do not count. */
 export function fold(value: string): string {

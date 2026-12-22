@@ -10,7 +10,8 @@
 
 import path from "node:path";
 import type { Article } from "../../shared/types.ts";
-import { ASSETS, Failure, log, readJson, readText } from "./common.ts";
+import { ASSETS, Failure, readJson, readText } from "./common.ts";
+import type { Logger } from "./logger.ts";
 import { fileName, listOf, optional, orNull, reference, required, whole } from "./fields.ts";
 import { jsonLines, named, preferences } from "./prompt.ts";
 import type { Spooled } from "./pull.ts";
@@ -90,7 +91,7 @@ export function meant(ref: number, title: string, articles: Spooled[]): Spooled 
 /** Replace article numbers with IDs; collect the selected articles. What
  * cannot be tied to one article is left out: a note under the wrong title
  * misleads, a missing one does not. */
-export function expand(answer: Answer, articles: Spooled[], sections: string[]): Body {
+export function expand(answer: Answer, articles: Spooled[], sections: string[], log: Logger): Body {
   const selected: Record<string, Article> = {};
   const count = { moved: 0, dropped: 0 };
   const id = (x: { ref: number; title: string }): string[] => {
@@ -106,7 +107,7 @@ export function expand(answer: Answer, articles: Spooled[], sections: string[]):
     items: g.items.flatMap((i) => id(i).map((article) => ({ article, note: i.note }))),
   })).filter((g) => g.items.length);
   if (count.moved || count.dropped) {
-    log("digest", `article numbers that did not match their title: ${count.moved} corrected, ${count.dropped} left out`);
+    log.warn("article numbers did not match their titles", { corrected: count.moved, left_out: count.dropped });
   }
   return { summary: answer.summary, highlights, sections: groups, articles: selected };
 }
@@ -135,9 +136,9 @@ export const write: StepKind<Settings, Articles, Draft> = {
     instructions: optional(listOf(fileName), []),
   },
   prepare: (settings, { channel }) => { promptFor(settings, channel); },
-  async run(settings, source, { config, channel, ask }) {
+  async run(settings, source, { config, channel, ask, log }) {
     const answer = await ask<Answer>(config.models[settings.model]!, promptFor(settings, channel), modelInput(source), schemaFor(channel.sections));
-    const written = expand(answer, source.items.map((i) => i.article), channel.sections);
+    const written = expand(answer, source.items.map((i) => i.article), channel.sections, log);
     if (!written.sections.length) {
       throw new Failure(`${channel.id}: codex selected none of ${source.items.length} articles; not writing a digest`);
     }

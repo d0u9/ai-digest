@@ -121,6 +121,7 @@ One file, `/config/config.json`, for every command:
 | `channels` | the digests to make, in the order they are published | all |
 | `collect` | what else to save each day | digest |
 | `archive` | the data repository's branch | archive |
+| `log` | `level`: `debug`, `info`, `warn` or `error`; `format`: `text` or `json` | all but notify and publish-web |
 
 `version`, `models`, `sources`, `pipelines` and `channels` are required. Where
 there is a choice of kinds, `use` names one and the other fields are that
@@ -130,9 +131,9 @@ kind's. `ai-digest config` prints the file with every default filled in.
   field, a wrong value or a name that nothing has is an error that says where.
 - **Models.** `model` and `reasoning_effort`: null leaves them to codex.
   `timeout`: seconds for one question, 0 for no limit.
-- **Sources.** `freshrss` has `url`, `timeout`, `since` (how far back the first
-  time), `max_window` (at most, after an outage), `max_chars` (of an article's
-  text, 0 for all) and `unread_only`.
+- **Sources.** Every source has `since` (how far back the first time) and
+  `max_window` (at most, after an outage). `freshrss` adds `url`, `timeout`,
+  `max_chars` (of an article's text, 0 for all) and `unread_only`.
 - **Steps.** A pipeline is a graph. Each step has an `id`, and `from` lists the
   steps it takes from, all of them earlier in the list; left out, it is the step
   before, and `pulled` is what `pull` left. Steps that do not need each other
@@ -143,9 +144,9 @@ kind's. `ai-digest config` prints the file with every default filled in.
   | `use` | Takes | Gives | Does | Fields |
   |---|---|---|---|---|
   | `drop-reported` | articles | articles | leaves out what the last `days` days reported | `days` |
-  | `sift` | articles | articles | looks at titles and openings, keeps what is worth reading in full, puts reports of one event together | `model`, `keep` (about how many; with no more than that it does nothing), `text_chars` (of each opening), `instructions` |
+  | `sift` | articles | articles | looks at titles and openings, keeps what is worth reading in full, puts reports of one event together | `model`, `keep` (about how many; with no more than that it does nothing), `text_chars` (of each opening), `least_kept` (a smaller share of `keep` is a failure), `instructions` |
   | `write` | articles | digest | selects articles, groups them, writes the digest | `model`, `select` (about how many; null for no number), `instructions` (files after the channel's) |
-  | `check` | digest | digest | compares the `notes` or the `summaries` with the articles | `model`, `target` |
+  | `check` | digest | digest | compares the `notes` or the `summaries` with the articles | `model`, `target`, `min_quote` (characters of evidence), `most_cut` (share of a text that may be cut out) |
 
   When `sift` or a `check` fails, the digest goes on without it; when `write`
   does, there is none.
