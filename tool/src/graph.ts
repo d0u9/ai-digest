@@ -6,7 +6,7 @@ import type { StepRun } from "../../shared/types.ts";
 import { Failure, sha256 } from "./common.ts";
 import type { Config } from "./config.ts";
 import { type Ask, type Context, type LeftOut, PULLED, type Step, kindOfStep } from "./steps.ts";
-import { type Articles, type Draft, type Value, bodyOf, combine } from "./work.ts";
+import { type Articles, type Draft, type Value, combine, size } from "./work.ts";
 
 export interface Outcome {
   /** Null when no articles were left to write about. */
@@ -16,8 +16,6 @@ export interface Outcome {
   /** Which steps left an article out, by article. */
   left_out: Map<string, { by: string[]; same_as?: string }>;
 }
-
-const size = (value: Value) => (value.kind === "articles" ? value.items.length : Object.keys(bodyOf(value).articles).length);
 
 /** The settings of a step and of the model it names, as they are recorded. */
 function settingsOf(config: Config, { enabled: _enabled, ...step }: Step & { model?: string }) {
@@ -73,16 +71,18 @@ export async function runGraph(
     runs.set(step.id, {
       ...settingsOf(context.config, step), prompt_sha256, status, seconds: Math.round((Date.now() - began) / 1000), articles: size(value),
     });
-    if (value.kind === "digest" && input.kind === "articles") written(value, outcome(value));
+    // The one step that turns articles into a digest (config.ts).
+    if (kind.takes !== kind.gives) written(value as Draft, outcome(value as Draft));
     // Nothing left is not passed on: no later step has anything to do.
-    return value.kind === "articles" && !value.items.length ? null : value;
+    return size(value) ? value : null;
   };
 
   for (const step of steps) values.set(step.id, run(step));
   const taken = new Set(steps.flatMap((s) => s.from));
   const all = await Promise.all(steps.map((s) => values.get(s.id)!));
-  const ends = all.filter((v, n) => v?.kind === "digest" && !taken.has(steps[n]!.id)) as Draft[];
-  return outcome(ends.length ? combine(ends, order) as Draft : null);
+  // What nobody takes is a digest: config.ts refuses articles that nobody takes.
+  const ends = all.filter((v, n) => v !== null && !taken.has(steps[n]!.id)) as Draft[];
+  return outcome(ends.length ? combine(ends, order) : null);
 }
 
 /** Lets only so many run at a time; the others wait their turn. */

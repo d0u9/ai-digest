@@ -22,7 +22,7 @@ import { type Outcome, runGraph } from "./graph.ts";
 import type { Logger } from "./logger.ts";
 import type { Spooled, SpooledWindow } from "./pull.ts";
 import { promptsOf } from "./steps.ts";
-import { bodyOf } from "./work.ts";
+import { bodyOf, size } from "./work.ts";
 
 /** What became of each pulled article, without its text, as the data
  * repository keeps it. */
@@ -50,7 +50,7 @@ function save(channel: Channel, moment: Moment, span: SpooledWindow, pulled: Spo
     date: moment.date,
     generated_at: moment.iso,
     run: { tool: VERSION, pipeline: channel.pipeline, steps: runs, window: { from: span.from, to: span.to } },
-    stats: { pulled: span.pulled, skipped: span.skipped, sent: draft.source.items.length, selected: Object.keys(body.articles).length },
+    stats: { pulled: span.pulled, skipped: span.skipped, sent: size(draft.source), selected: size(draft) },
     ...body,
     corrections: draft.corrections,
   } satisfies Digest);
@@ -87,5 +87,5 @@ export async function run(log: Logger, config: Config, id: string): Promise<void
   // already reported, is still recorded.
   if (outcome.draft || pulled.length) save(channel, moment, span, pulled, outcome);
   if (!outcome.draft) return log.info("no articles to digest");
-  log.info("digest written", { selected: Object.keys(outcome.draft.written.articles).length, articles: outcome.draft.source.items.length });
+  log.info("digest written", { selected: size(outcome.draft), articles: size(outcome.draft.source) });
 }

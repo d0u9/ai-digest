@@ -79,9 +79,23 @@ function combineArticles(lists: Articles[], order: Map<string, number>): Article
   return { kind: "articles", items: [...items.values()].sort((a, b) => at(a) - at(b)), reported: [...reported.values()] };
 }
 
-/** What a step gets that takes from several: values of one kind as one.
- * `order` is where each article was pulled. */
-export function combine(values: Value[], order: Map<string, number>): Value {
-  if (values.length === 1) return values[0]!;
-  return values[0]!.kind === "digest" ? combineDrafts(values as Draft[]) : combineArticles(values as Articles[], order);
+/** What every kind of value can do; the graph asks no more of one. */
+interface ValueKind<V extends Value> {
+  /** How many articles it has: those left, or those a digest selected. */
+  size(value: V): number;
+  /** Several as one. `order` is where each article was pulled. */
+  combine(values: V[], order: Map<string, number>): V;
+}
+
+const VALUES: { [K in Value["kind"]]: ValueKind<Extract<Value, { kind: K }>> } = {
+  articles: { size: ({ items }) => items.length, combine: combineArticles },
+  digest: { size: ({ written }) => Object.keys(written.articles).length, combine: combineDrafts },
+};
+const kindOfValue = (value: Value) => VALUES[value.kind] as ValueKind<Value>;
+
+export const size = (value: Value): number => kindOfValue(value).size(value);
+
+/** What a step gets that takes from several, all of one kind. */
+export function combine<V extends Value>(values: V[], order: Map<string, number>): V {
+  return values.length === 1 ? values[0]! : kindOfValue(values[0]!).combine(values, order) as V;
 }

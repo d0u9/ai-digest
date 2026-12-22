@@ -261,6 +261,7 @@ change to the configuration, build arguments or run-time needs updates the READM
 - "a function has at most 100 lines"
 - "only listed modules change files or start programs"
 - "shared modules name no kind of source, step or collector"
+- "the graph asks a value nothing by its kind"
 - "numbers and defaults are in assets/defaults.json, not in code"
 - "only the logging adapter and the command line write to the terminal"
 - "a log message is constant, with its values in fields"
@@ -271,6 +272,7 @@ change to the configuration, build arguments or run-time needs updates the READM
 - "only listed files have text in another script than Latin"
 - "every owner in OWNERSHIP.md exists"
 - "no version changes unnoticed"
+- "AGENTS.md lists every guard, and no other"
 
 `tool/test/contract.test.ts` and `tool/test/tool.test.ts` guard the news data
 contract.
@@ -299,7 +301,6 @@ contract.
   `freshrss`, and the author of commits in `archive`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- `graph` and `combine` in `work` switch on the kind of a value.
 - `config` writes a channel's default title and a step's default `from` into what it
   read.
 - `common` serves several concerns: mounts, errors, files, time, text and article

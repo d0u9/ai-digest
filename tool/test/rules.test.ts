@@ -76,6 +76,11 @@ test("shared modules name no kind of source, step or collector", () => {
   assert.deepEqual(found((node, file) => (file.fileName === "config.ts" && ts.isIdentifier(node) && node.text in PARTS ? node.text : undefined)), [], "nor a feature's part");
 });
 
+test("the graph asks a value nothing by its kind", () => {
+  assert.deepEqual(found((node, file) => (["config.ts", "digest.ts", "graph.ts"].includes(file.fileName)
+    && ts.isPropertyAccessExpression(node) && node.name.text === "kind" ? node.getText() : undefined)), []);
+});
+
 test("numbers and defaults are in assets/defaults.json, not in code", () => {
   assert.deepEqual(found((node) => {
     if (ts.isVariableDeclaration(node) && node.parent.parent.parent.kind === ts.SyntaxKind.SourceFile && node.initializer
@@ -194,4 +199,11 @@ test("no version changes unnoticed", () => {
     "@vitejs/plugin-react": "^5.0.0", typescript: "^5.9.0", vite: "^7.1.0",
   });
   assert.deepEqual([...new Set(read("Dockerfile").match(/node:[\w.-]+/g))], ["node:24-alpine"]);
+});
+
+test("AGENTS.md lists every guard, and no other", () => {
+  const section = /^### Guards$([^]*?)^### /m.exec(read("AGENTS.md"))?.[1] ?? "";
+  const listed = [...section.matchAll(/^- "([^"]+)"/gm)].map((m) => m[1]!.replace(/\s+/g, " "));
+  const tests = [...fs.readFileSync(import.meta.filename, "utf8").matchAll(/^test\("([^"]+)"/gm)].map((m) => m[1]!);
+  assert.deepEqual(listed.sort(), tests.sort());
 });

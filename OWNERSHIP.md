@@ -17,7 +17,7 @@ exists" in `tool/test/rules.test.ts` checks the middle column.
 | Read or write the data repository | `tool/src/store.ts` | Paths built by a command |
 | Ask codex something | `runCodex` in `tool/src/codex.ts` | Another `spawnSync("codex")` |
 | Run steps, or limit how many questions are open | `runGraph` and `limiter` in `tool/src/graph.ts` | A loop over steps in a command |
-| Make one value of several | `combine` in `tool/src/work.ts` | A merge in a step |
+| Count the articles of a value, or make one of several | `size` and `combine` in `tool/src/work.ts` | A test of its `kind` |
 | Read or change a digest's texts | `mapTexts` and `bodyOf` in `tool/src/work.ts` | A walk over sections and items |
 | Make a prompt | `promptOf` and `phrase` in `tool/src/prompt.ts`; texts in `tool/assets/` | Text joined in a step |
 | Tell which article an answer means | `named` in `tool/src/prompt.ts` | `articles[ref]` alone |
