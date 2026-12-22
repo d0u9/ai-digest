@@ -205,9 +205,9 @@ A new state path adds its row here and to the README.
 - `contract/` is data and rules only; `tool/test` reads it.
 - Bottom up: `shared/` imports neither `tool/` nor `web/`; `tool/` never
   imports `web/`; of `web/`, only `fixtures/` imports `tool/`.
-- Within `tool/src`, `common` imports no other module, and section 4 of the design
-  gives each module its concern. A kind of source, step or collector imports only
-  types from `config` and from its registry.
+- Within `tool/src`, `LAYERS` in `tool/test/rules.test.ts` gives every module its
+  layer, and section 4 of the design its concern. A kind of source, step or
+  collector imports only types from `config` and from its registry.
 - **Files written.** `store` and `archive` write `/data`; `pull`, `digest` and
   `codex` `/spool`, which `archive` clears; `indexer` and `publish-web` `/web`.
 - **Ownership table.** [OWNERSHIP.md](OWNERSHIP.md).
@@ -301,7 +301,5 @@ contract.
   `freshrss`, and the author of commits in `archive`.
 - The weather and exchange-rate requests and the place and rate keys are written
   more than once.
-- `common` serves several concerns: mounts, errors, files, time, text and article
-  addresses.
-- `names` in `store` and two addresses that do not parse in `common` drop errors
+- `names` in `store` and two addresses that do not parse in `article` drop errors
   silently.

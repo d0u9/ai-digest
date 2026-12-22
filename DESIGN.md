@@ -70,6 +70,11 @@ ai-digest/
       main.ts          subcommand dispatch
       pull.ts          fetch a channel's articles from its source
       config.ts        the configuration, read and checked (6)
+      failure.ts       the error that is expected
+      environment.ts   where the mounts and assets are
+      files.ts, text.ts, time.ts   helpers for each
+      article.ts       article IDs (5.5)
+      spool.ts         what pull leaves for the later calls
       fields.ts        how a kind declares its fields
       parts.ts         the parts of the file that belong to one feature
       sources.ts       the kinds of source: freshrss.ts
@@ -575,25 +580,16 @@ codex:
 Tool and website are one language and one toolchain, and the data formats are
 written once, in `shared/types.ts`, for the side that writes them and the side
 that reads them. The tool's only runtime dependencies are `htmlparser2` and
-`entities`, for turning article HTML into text. The
-image is built for both `linux/amd64` and `linux/arm64`.
+`entities`, for turning article HTML into text.
 
 ### 7.2 Versions and releases
 
-- A git tag `v0.2.0` triggers GitHub Actions, which builds and
-  pushes `ghcr.io/d0u9/ai-digest:0.2.0`. Each push to
-  `master` updates `ghcr.io/d0u9/ai-digest:latest`, whose version is the short
-  commit SHA. `latest` is for trying the image; deployments always pin a
-  version.
-- The push uses the workflow's own `GITHUB_TOKEN` with `packages: write`; no
-  other credential is stored.
-- After the first push, the package is made public on GitHub, so hosts pull
-  it without logging in.
+- [README.md](README.md), "Building", says what builds and publishes which image.
+  `latest` is for trying the image; deployments pin a version.
+- After the first push to ghcr.io, the package is made public on GitHub, so hosts
+  pull it without logging in.
 - The version is baked into the image (`AI_DIGEST_VERSION`) and recorded in
   every digest as `run.tool`.
-- `buildx.sh` builds the same image by hand and pushes it to Docker Hub as
-  `d0u9/ai-digest:<version>` and `:latest`, after `docker login`. `latest` is
-  for trying the image; deployments still pin a version.
 
 ## 8. Commands
 

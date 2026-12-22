@@ -6,7 +6,8 @@
 
 import { parseArgs } from "node:util";
 import * as archive from "./archive.ts";
-import { Failure, VERSION } from "./common.ts";
+import { VERSION } from "./environment.ts";
+import { Failure } from "./failure.ts";
 import { type Config, checkedConfig, loadConfig } from "./config.ts";
 import * as digest from "./digest.ts";
 import { object } from "./fields.ts";

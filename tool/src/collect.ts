@@ -3,7 +3,9 @@
 // the data repository. Each kind is one file and one entry in COLLECTORS.
 
 import path from "node:path";
-import { type Moment, dirs, readJson, writeJson } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { readJson, writeJson } from "./files.ts";
+import type { Moment } from "./time.ts";
 import { type Kind, kindOf } from "./fields.ts";
 import type { Logger } from "./logger.ts";
 import { markets } from "./markets.ts";

@@ -10,11 +10,13 @@
 
 import path from "node:path";
 import type { Article } from "../../shared/types.ts";
-import { ASSETS, Failure, readJson } from "./common.ts";
+import { ASSETS } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readJson } from "./files.ts";
 import type { Logger } from "./logger.ts";
 import { fileName, listOf, optional, orNull, reference, required, whole } from "./fields.ts";
 import { type Ref, jsonLines, listed, named, phrase, promptOf } from "./prompt.ts";
-import type { Spooled } from "./pull.ts";
+import type { Spooled } from "./spool.ts";
 import type { StepKind } from "./steps.ts";
 import type { Articles, Body, Draft } from "./work.ts";
 

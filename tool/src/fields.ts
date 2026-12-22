@@ -1,7 +1,7 @@
 // How a part of the configuration says what it holds. A feature lists its
 // fields with these; config.ts reads the file by the lists and knows none of them.
 
-import { Failure } from "./common.ts";
+import { Failure } from "./failure.ts";
 
 /** The names defined under each heading, such as every model's. */
 export type Known = Record<string, string[]>;
@@ -36,6 +36,8 @@ export const oneOf = <T extends string>(...allowed: T[]) =>
   test<T>(`one of ${allowed.join(", ")}`, (v) => (allowed as unknown[]).includes(v));
 
 /** A file in prompts/, never a path. */
+const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const name = matching(NAME, `a name like ${NAME.source}`);
 export const fileName = matching(/^\w[\w.-]*\.md$/, "the name of a .md file in prompts/");
 
 export function orNull<T>(read: Reader<T>): Reader<T | null> {

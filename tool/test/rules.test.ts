@@ -34,7 +34,10 @@ function found(pick: (node: ts.Node, file: ts.SourceFile) => string | undefined)
 const callee = (node: ts.Node) => (ts.isCallExpression(node) ? node.expression.getText() : undefined);
 const KINDS = [...SOURCES, ...STEPS, ...COLLECTORS].map((k) => k.use);
 /** The modules every kind passes through. */
-const SHARED = ["common.ts", "config.ts", "digest.ts", "fields.ts", "graph.ts", "main.ts", "pull.ts", "work.ts"];
+const SHARED = [
+  "article.ts", "config.ts", "digest.ts", "environment.ts", "failure.ts", "fields.ts", "files.ts", "graph.ts", "main.ts", "pull.ts", "spool.ts", "text.ts",
+  "time.ts", "work.ts",
+];
 
 test("a function has at most 100 lines", () => {
   assert.deepEqual(found((node, file) => {
@@ -49,7 +52,7 @@ test("only listed modules change files or start programs", () => {
   assert.deepEqual(found((node) => { const name = callee(node); return name && effect.test(name) ? name : undefined; }), [
     // The owners.
     "codex.ts: fs.mkdirSync", "codex.ts: fs.mkdtempSync", "codex.ts: fs.rmSync", "codex.ts: fs.writeFileSync", "codex.ts: spawn",
-    "common.ts: fs.mkdirSync", "common.ts: fs.renameSync", "common.ts: fs.rmSync", "common.ts: fs.writeFileSync",
+    "files.ts: fs.mkdirSync", "files.ts: fs.renameSync", "files.ts: fs.rmSync", "files.ts: fs.writeFileSync",
     // Known violations.
     "archive.ts: fs.copyFileSync", "archive.ts: fs.mkdirSync", "archive.ts: fs.rmSync", "archive.ts: spawnSync",
     "digest.ts: fs.rmSync",
@@ -133,7 +136,7 @@ test("no two modules have the same function body or record shape", () => {
 test("no absolute path is in code but the mounts' defaults", () => {
   assert.deepEqual(found((node) => (ts.isStringLiteralLike(node) && /^\/[a-z][\w./-]*$/.test(node.text) ? node.text : undefined)), [
     // The mounts, each of which an environment variable moves.
-    "common.ts: /app/web", "common.ts: /config", "common.ts: /data", "common.ts: /secrets", "common.ts: /spool", "common.ts: /web",
+    "environment.ts: /app/web", "environment.ts: /config", "environment.ts: /data", "environment.ts: /secrets", "environment.ts: /spool", "environment.ts: /web",
     // Paths of a service's address, not of a file.
     "freshrss.ts: /accounts/ClientLogin", "freshrss.ts: /api/greader.php",
   ]);
@@ -149,15 +152,45 @@ test("no text of a prompt is in code", () => {
   }), []);
 });
 
+/** The modules of tool/src from the bottom up. One imports only from a layer
+ * below its own, so no two import each other, directly or through others. */
+const LAYERS = [
+  ["failure.ts", "environment.ts", "text.ts", "logger.ts", "spool.ts"],
+  ["article.ts", "files.ts", "time.ts"],
+  ["defaults.ts"],
+  ["fields.ts", "store.ts"],
+  ["codex.ts", "prompt.ts", "stderr-log.ts", "work.ts"],
+  // The kinds, then the registries that list them.
+  ["check.ts", "freshrss.ts", "markets.ts", "reported.ts", "sift.ts", "weather.ts", "write.ts"],
+  ["collect.ts", "sources.ts", "steps.ts"],
+  ["archive.ts"],
+  ["parts.ts"],
+  ["config.ts"],
+  ["graph.ts"],
+  ["digest.ts", "indexer.ts", "notify.ts", "publish-web.ts", "pull.ts"],
+  ["main.ts"],
+];
+
 /** What each module imports, as `module: imported`; types only if asked for. */
 const imports = (types: boolean) => found((node) => (ts.isImportDeclaration(node) && (types || !node.importClause?.isTypeOnly)
   ? (node.moduleSpecifier as ts.StringLiteral).text : undefined));
+const upwards = (types: boolean) => {
+  const layer = new Map(LAYERS.flatMap((names, n) => names.map((name) => [name, n] as const)));
+  return imports(types).filter((i) => {
+    const [from, to] = i.split(": ./");
+    return to !== undefined && layer.get(to)! >= layer.get(from!)!;
+  });
+};
 
 test("modules import only downwards", () => {
-  const above = /: \.\/(config|sources|steps|collect|graph|main|pull|digest|archive|indexer|notify|publish-web)\.ts$/;
-  const kinds = /^(freshrss|reported|sift|write|check|weather|markets): /;
-  const base = /^(common|defaults|logger|fields|stderr-log|store|codex|work|prompt): /;
-  assert.deepEqual(imports(false).map((i) => i.replace(".ts: ", ": ")).filter((i) => (kinds.test(i) || base.test(i)) && above.test(i)), []);
+  assert.deepEqual(LAYERS.flat().sort(), [...sources.keys()], "every module has one layer");
+  assert.deepEqual(upwards(false), []);
+  // Types only: a kind implements the interface its registry declares, and
+  // the configuration is made of what those that get it declare.
+  assert.deepEqual(upwards(true), [
+    "archive.ts: ./config.ts", "check.ts: ./steps.ts", "freshrss.ts: ./sources.ts", "markets.ts: ./collect.ts", "reported.ts: ./steps.ts",
+    "sift.ts: ./steps.ts", "steps.ts: ./config.ts", "weather.ts: ./collect.ts", "write.ts: ./steps.ts",
+  ]);
   assert.deepEqual(imports(true).filter((i) => /web\//.test(i)), []);
   for (const name of ["types.ts", "yahoo.ts"]) assert.doesNotMatch(read(`shared/${name}`), /from "\.\.\/(tool|web)/);
   for (const name of fs.readdirSync(path.join(repo, "web/src"))) assert.doesNotMatch(read(`web/src/${name}`), /from "[./]*tool\//, name);

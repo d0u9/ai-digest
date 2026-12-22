@@ -8,11 +8,14 @@
 
 import path from "node:path";
 import type { Correction } from "../../shared/types.ts";
-import { ASSETS, Failure, fold, mostlyIn, readJson } from "./common.ts";
+import { ASSETS } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readJson } from "./files.ts";
+import { fold, mostlyIn } from "./text.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { oneOf, optional, reference, required, share, whole } from "./fields.ts";
-import type { Spooled } from "./pull.ts";
+import type { Spooled } from "./spool.ts";
 import { jsonLines, promptOf } from "./prompt.ts";
 import type { StepKind } from "./steps.ts";
 import { type Body, type Draft, bodyOf, mapTexts } from "./work.ts";

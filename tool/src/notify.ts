@@ -4,7 +4,7 @@
 // only the network the reader is on. A failure is reported; the caller
 // decides whether it matters.
 
-import { Failure } from "./common.ts";
+import { Failure } from "./failure.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 

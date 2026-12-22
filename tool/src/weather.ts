@@ -2,7 +2,7 @@
 
 import type { Place, Weather } from "../../shared/types.ts";
 import type { Collector } from "./collect.ts";
-import { type Moment } from "./common.ts";
+import type { Moment } from "./time.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { listOf, number, object, required, text } from "./fields.ts";

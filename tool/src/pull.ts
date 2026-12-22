@@ -10,33 +10,15 @@
 // digest hands it to the pipeline.
 
 import path from "node:path";
-import type { Window } from "../../shared/types.ts";
-import { dirs, duration, writeJson, writeJsonl, zoned, now } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { writeJson, writeJsonl } from "./files.ts";
+import { duration, now, zoned } from "./time.ts";
 import { type Config, channelOrFail, sourceKey } from "./config.ts";
 import { kindOf } from "./fields.ts";
 import type { Logger } from "./logger.ts";
 import { SOURCES } from "./sources.ts";
+import type { Spooled, SpooledWindow } from "./spool.ts";
 import { digestDates, readStoredDigest } from "./store.ts";
-
-/** An article as pull hands it to digest: metadata plus the body as text. */
-export interface Spooled {
-  article: string;
-  title: string;
-  url: string;
-  feed: string;
-  site: string;
-  published: string;
-  author: string;
-  text: string;
-  status: "sent" | "skipped";
-}
-
-export interface SpooledWindow extends Window {
-  pulled: number;
-  skipped: number;
-  /** What the configuration said of the source, for digest, a later call, to compare. */
-  source: string;
-}
 
 /**
  * The pull window for this run (DESIGN 8.2), in epoch milliseconds. Starts

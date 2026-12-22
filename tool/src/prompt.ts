@@ -2,8 +2,11 @@
 // refers to an article.
 
 import path from "node:path";
-import { ASSETS, Failure, dirs, fold, mostlyIn, readJson, readText } from "./common.ts";
-import type { Spooled } from "./pull.ts";
+import { ASSETS, dirs } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readJson, readText } from "./files.ts";
+import { fold, mostlyIn } from "./text.ts";
+import type { Spooled } from "./spool.ts";
 
 /** A file in prompts/. Every one named must be there: a digest made without
  * what its reader cares about is not worth its model call. */

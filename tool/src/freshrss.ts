@@ -7,10 +7,13 @@
 import path from "node:path";
 import { decodeHTML } from "entities";
 import { Parser } from "htmlparser2";
-import { Failure, NAME, articleId, dirs, readText, site } from "./common.ts";
+import { articleId, site } from "./article.ts";
+import { dirs } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readText } from "./files.ts";
 import { defaultOf } from "./defaults.ts";
-import { flag, listOf, matching, optional, required, text, whole } from "./fields.ts";
-import type { Spooled } from "./pull.ts";
+import { flag, listOf, matching, name, optional, required, text, whole } from "./fields.ts";
+import type { Spooled } from "./spool.ts";
 import type { SourceKind } from "./sources.ts";
 
 const READING_LIST = "user/-/state/com.google/reading-list";
@@ -184,7 +187,7 @@ export const freshrss: SourceKind<Freshrss, FreshrssChannel, Api> = {
     unread_only: optional(flag, defaultOf("freshrss", "unread_only")),
   },
   channel: {
-    account: required(matching(NAME, `a name like ${NAME.source}`)),
+    account: required(name),
     skip_feeds: optional(listOf(text), []),
   },
   async *read({ url, timeout, max_chars, unread_only }, { account, skip_feeds }, from, api = new Client(url, timeout)) {

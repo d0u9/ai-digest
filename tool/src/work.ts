@@ -2,7 +2,7 @@
 // changed; a step returns a new one, so two steps may work from the same.
 
 import type { Correction, Digest } from "../../shared/types.ts";
-import type { Spooled } from "./pull.ts";
+import type { Spooled } from "./spool.ts";
 import type { Reported } from "./store.ts";
 
 export type Body = Pick<Digest, "summary" | "highlights" | "sections" | "articles">;

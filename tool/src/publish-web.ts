@@ -6,7 +6,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { Failure, dirs } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { Failure } from "./failure.ts";
 import type { Logger } from "./logger.ts";
 
 export function run(log: Logger): void {

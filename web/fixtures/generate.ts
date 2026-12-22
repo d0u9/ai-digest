@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Article, Digest, Markets, Series, Weather } from "../../shared/types.ts";
-import { articleId } from "../../tool/src/common.ts";
+import { articleId } from "../../tool/src/article.ts";
 import type { Config } from "../../tool/src/config.ts";
 import { stderrLogger } from "../../tool/src/stderr-log.ts";
 import { putMarkets, putRun, putWeather } from "../../tool/src/store.ts";

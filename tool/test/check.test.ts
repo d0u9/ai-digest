@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Edit, applyEdit, checkStatements, statementsOf } from "../src/check.ts";
-import { Failure, fold } from "../src/common.ts";
-import type { Spooled } from "../src/pull.ts";
+import { Failure } from "../src/failure.ts";
+import { fold } from "../src/text.ts";
+import type { Spooled } from "../src/spool.ts";
 import { stderrLogger } from "../src/stderr-log.ts";
 import { expand, meant } from "../src/write.ts";
 

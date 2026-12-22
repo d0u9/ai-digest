@@ -16,7 +16,8 @@ import path from "node:path";
 import type {
   ArticleRow, Digest, Markets, PullRow, PulledArticle, Series, StoredDigest, StoredMarkets, Weather,
 } from "../../shared/types.ts";
-import { dirs, readJson, readJsonl, writeJson, writeJsonl } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { readJson, readJsonl, writeJson, writeJsonl } from "./files.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 

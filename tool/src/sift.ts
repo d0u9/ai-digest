@@ -8,11 +8,13 @@
 // goes on to write.
 
 import path from "node:path";
-import { ASSETS, Failure, readJson } from "./common.ts";
+import { ASSETS } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readJson } from "./files.ts";
 import { defaultOf } from "./defaults.ts";
 import { fileName, listOf, optional, reference, required, share, whole } from "./fields.ts";
 import { type Ref, jsonLines, listed, named, phrase, promptOf } from "./prompt.ts";
-import type { Spooled } from "./pull.ts";
+import type { Spooled } from "./spool.ts";
 import type { LeftOut, StepKind } from "./steps.ts";
 import type { Articles, Item } from "./work.ts";
 

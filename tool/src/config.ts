@@ -6,12 +6,15 @@
 // is whose follows from the kinds, not from the file (DESIGN 6).
 
 import path from "node:path";
-import { Failure, NAME, dirs, readJson, sha256 } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readJson } from "./files.ts";
+import { sha256 } from "./text.ts";
 import { COLLECTORS } from "./collect.ts";
 import { type Model, modelFields } from "./codex.ts";
 import { defaultOf } from "./defaults.ts";
 import {
-  type Fields, type Known, type Reader, anyOf, fileName, flag, isObject, listOf, matching, namesOf, object, optional, orNull, reference, required, text, whole,
+  type Fields, type Known, type Reader, anyOf, fileName, flag, isObject, listOf, name, namesOf, object, optional, orNull, reference, required, text, whole,
 } from "./fields.ts";
 import { SOURCES, type Source, sourceFields } from "./sources.ts";
 import { PARTS, type Parts } from "./parts.ts";
@@ -52,7 +55,6 @@ const timezone = (where: string, value: unknown): string => {
 
 /** The day's weather and markets sit beside each channel's <id>.json. */
 const RESERVED = COLLECTORS.map((c) => path.basename(c.file, ".json"));
-const name = matching(NAME, `a name like ${NAME.source}`);
 
 const channelFields: Fields<Channel> = {
   id: required(name),

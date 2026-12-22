@@ -3,7 +3,8 @@
 // so steps that do not need each other run at the same time.
 
 import type { StepRun } from "../../shared/types.ts";
-import { Failure, sha256 } from "./common.ts";
+import { Failure } from "./failure.ts";
+import { sha256 } from "./text.ts";
 import type { Config } from "./config.ts";
 import { type Ask, type Context, type LeftOut, PULLED, type Step, kindOfStep } from "./steps.ts";
 import { type Articles, type Draft, type Value, combine, size } from "./work.ts";

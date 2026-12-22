@@ -12,7 +12,7 @@
 import type { Markets, MarketsConfig, Series, StoredMarkets } from "../../shared/types.ts";
 import { type YahooChart, chartPath, readChart } from "../../shared/yahoo.ts";
 import type { Collector } from "./collect.ts";
-import { type Moment } from "./common.ts";
+import type { Moment } from "./time.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { listOf, matching, object, optional, required, text } from "./fields.ts";

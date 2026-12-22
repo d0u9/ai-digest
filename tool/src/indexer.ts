@@ -15,7 +15,11 @@ import path from "node:path";
 import type {
   Article, Digest, NewsArchive, NewsArticle, NewsChannel, NewsIndex, NewsIssue, NewsIssueEntry, NewsStory,
 } from "../../shared/types.ts";
-import { Failure, dirs, readText, sha256, writeAtomic, writeJson, now } from "./common.ts";
+import { dirs } from "./environment.ts";
+import { Failure } from "./failure.ts";
+import { readText, writeAtomic, writeJson } from "./files.ts";
+import { sha256 } from "./text.ts";
+import { now } from "./time.ts";
 import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 import { type Config, ordered, titleOf } from "./config.ts";

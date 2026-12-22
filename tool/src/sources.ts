@@ -1,11 +1,11 @@
 // Where a channel's articles come from. Each kind is one file and one entry in
 // SOURCES; pull reads whichever a channel names and knows none of them.
 
-import { duration } from "./common.ts";
+import { duration } from "./time.ts";
 import { defaultOf } from "./defaults.ts";
 import { type Fields, type Kind, type Reader, optional, text } from "./fields.ts";
 import { freshrss } from "./freshrss.ts";
-import type { Spooled } from "./pull.ts";
+import type { Spooled } from "./spool.ts";
 
 /** What every source has: how far back to read the first time, and at most
  * after an outage. */

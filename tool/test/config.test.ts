@@ -6,7 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { collect } from "../src/collect.ts";
-import { Failure, writeJson, zoned } from "../src/common.ts";
+import { Failure } from "../src/failure.ts";
+import { writeJson } from "../src/files.ts";
+import { zoned } from "../src/time.ts";
 import { checkedConfig, loadConfig, ordered, sourceKey, stepsOf } from "../src/config.ts";
 import { stderrLogger } from "../src/stderr-log.ts";
 

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { Correction } from "../../shared/types.ts";
 import type { Channel, Config } from "../src/config.ts";
 import { limiter, runGraph } from "../src/graph.ts";
-import type { Spooled } from "../src/pull.ts";
+import type { Spooled } from "../src/spool.ts";
 import { type Sifted, apply } from "../src/sift.ts";
 import { stderrLogger } from "../src/stderr-log.ts";
 import { type Articles, type Draft, bodyOf, combine } from "../src/work.ts";
