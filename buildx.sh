@@ -5,7 +5,7 @@
 # amd64 host). A tag `v<version>` builds the same image in GitHub
 # Actions and pushes it to ghcr.io instead.
 #
-#     ./buildx.sh 0.1.0
+#     ./buildx.sh 0.2.0
 set -eu
 
 version=${1:?usage: $0 <version>}

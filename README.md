@@ -126,7 +126,7 @@ docker run --rm \
   -v "$PWD/config:/config:ro" \
   -v "$PWD/spool:/spool" -v "$PWD/data:/data" -v "$PWD/web:/web" \
   -v "$PWD/codex:/codex" -v "$PWD/secrets:/secrets:ro" \
-  d0u9/ai-digest:0.1.1 pull --user alice
+  d0u9/ai-digest:0.2.0 pull --user alice
 ```
 
 ## Development
@@ -145,12 +145,12 @@ npm run dev -w web       # the website against that data
 ## Building
 
 ```sh
-./buildx.sh 0.1.1
+./buildx.sh 0.2.0
 ```
 
 builds both architectures and pushes them to Docker Hub as
-`d0u9/ai-digest:0.1.1` and `:latest`, after `docker login`. On an amd64 host
-the arm64 half runs under QEMU. Pushing a tag `v0.1.1` builds the same
+`d0u9/ai-digest:0.2.0` and `:latest`, after `docker login`. On an amd64 host
+the arm64 half runs under QEMU. Pushing a tag `v0.2.0` builds the same
 image in GitHub Actions and pushes it to ghcr.io; each push to `master`
 updates ghcr.io `latest`, versioned by its short commit SHA. A manual run of
 the `image` workflow on `master` does the same.

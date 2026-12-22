@@ -441,8 +441,8 @@ image is built for both `linux/amd64` and `linux/arm64`.
 
 ### 7.2 Versions and releases
 
-- A git tag `v0.1.0` triggers GitHub Actions, which builds and
-  pushes `ghcr.io/d0u9/ai-digest:0.1.0`. Each push to
+- A git tag `v0.2.0` triggers GitHub Actions, which builds and
+  pushes `ghcr.io/d0u9/ai-digest:0.2.0`. Each push to
   `master` updates `ghcr.io/d0u9/ai-digest:latest`, whose version is the short
   commit SHA. `latest` is for trying the image; deployments always pin a
   version.
@@ -665,7 +665,7 @@ The deployment configuration shrinks to deployment only:
 - It renders the `/config` directory (`config.json` and the prompts),
   `compose.yaml`, `run` and `install.sh`.
 - The image and version are set there, for example
-  `image: d0u9/ai-digest` and `version: 0.1.0`.
+  `image: d0u9/ai-digest` and `version: 0.2.0`.
 - `install.sh`, run as the deploying user without root:
   1. `docker pull` the pinned version.
   2. Place `config.json`, `compose.yaml` and `run`.
