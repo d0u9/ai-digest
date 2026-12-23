@@ -126,6 +126,5 @@ stays in the data repository.
 
 ## Status
 
-`index` writes this format; [DESIGN.md](../DESIGN.md), section 9.1, says how it
-derives it. The pages in `web/` still read the format before it and are to be
-deleted.
+`index` writes this format; [DESIGN.md](../DESIGN.md), section 9, says how it
+derives it.

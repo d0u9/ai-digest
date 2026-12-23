@@ -17,7 +17,6 @@ export const dirs = {
   get data() { return process.env.AI_DIGEST_DATA ?? "/data"; },
   get web() { return process.env.AI_DIGEST_WEB ?? "/web"; },
   get secrets() { return process.env.AI_DIGEST_SECRETS ?? "/secrets"; },
-  get appWeb() { return process.env.AI_DIGEST_APP_WEB ?? "/app/web"; },
 };
 
 export const VERSION = process.env.AI_DIGEST_VERSION ?? "dev";

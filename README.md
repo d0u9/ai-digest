@@ -2,10 +2,9 @@
 
 A daily digest of RSS articles. Each person's unread articles are pulled from
 FreshRSS, digested by `codex`, committed to a private data repository, and
-published as a static website with a one-screen dashboard (news, weather,
-clocks, calendar, markets) and a timeline of earlier days.
+published as static JSON files for any reader, such as a website.
 
-The image holds the tool and the website only. Configuration, prompts,
+The image holds the tool only. Configuration, prompts,
 secrets and data are all mounted at run time. The design, data formats and
 reasons are in [DESIGN.md](DESIGN.md).
 
@@ -25,7 +24,6 @@ ai-digest digest --channel C  run C's pipeline on them; collect the day's weathe
 ai-digest archive [--no-push | --require-push] commit the spool to the data repository and push
 ai-digest index               publish the digests as the news data contract says
 ai-digest notify --url U      POST to U that data/index.json may have changed
-ai-digest publish-web         copy the pages into the web root
 ai-digest --version
 ```
 
@@ -34,21 +32,20 @@ A daily run is `pull` and `digest` for each of `channels`, then `archive` and
 that must not write to the data repository. Use `archive --require-push` to
 return an error when the remote push fails while keeping the local commit.
 After installing or upgrading,
-run `publish-web` and `index`.
+run `index`.
 
 ## Published data
 
 `index` writes JSON files under `/web/data` for any reader; their format is
 the [news data contract](contract/README.md). Serve `data/index.json` with
 `Cache-Control: no-cache` and everything under `data/channels/` as `immutable`.
-The pages in `web/` do not read this format; a separate project will replace
-them.
 
 Versions before the contract wrote `data/months/`, `data/days/` and
 `data/latest.json` instead. `index` neither updates nor deletes these: a reader
 left on them sees old news without an error, and digests deleted since stay
 readable. When upgrading, first move every reader to `data/index.json`, then
-delete the three by hand.
+delete the three by hand, and the pages beside `data/` that versions with a
+website put there.
 
 `index` leaves out a digest it cannot read, publishes the rest and exits with
 an error; its log names the file to repair.
@@ -61,7 +58,7 @@ an error; its log names the file to repair.
 | `/config/prompts/*.md` | What the readers care about: the files `instructions` names | digest, config |
 | `/spool` | Files between `pull`, `digest` and `archive`, and `<channel>.<step>.codex-failure.txt` after codex failed; writable | pull, digest, archive |
 | `/data` | Clone of the data repository; writable for archive, read-only for the others | pull, digest, archive, index |
-| `/web` | Web root served by any static server; writable | index, publish-web |
+| `/web` | Web root served by any static server; writable | index |
 | `/codex` | codex login (`auth.json`); writable | digest |
 | `/secrets/freshrss/<account>` | That account's FreshRSS API password | pull |
 | `/secrets/deploy_key` | Deploy key with write access to the data repository, mode 0600 | archive |
@@ -121,7 +118,7 @@ One file, `/config/config.json`, for every command:
 | `channels` | the digests to make, in the order they are published | all |
 | `collect` | what else to save each day | digest |
 | `archive` | the data repository's branch | archive |
-| `log` | `level`: `debug`, `info`, `warn` or `error`; `format`: `text` or `json` | all but notify and publish-web |
+| `log` | `level`: `debug`, `info`, `warn` or `error`; `format`: `text` or `json` | all but notify |
 
 `version`, `models`, `sources`, `pipelines` and `channels` are required. Where
 there is a choice of kinds, `use` names one and the other fields are that
@@ -163,27 +160,6 @@ The mount paths can be moved with `AI_DIGEST_CONFIG`, `AI_DIGEST_SPOOL`,
 `AI_DIGEST_DATA`, `AI_DIGEST_WEB` and `AI_DIGEST_SECRETS`. To try other settings
 for one call, point `AI_DIGEST_CONFIG` at another directory.
 
-The website's browser fetches the live weather and air quality from
-Open-Meteo, current exchange rates from Frankfurter, public holidays from
-Nager.Date, and China's holidays with its make-up working days from
-holiday-cn. Yahoo Finance does not let a browser on another site read its
-quotes, so the page asks its own site for `quote/<symbol>?<query>`. To have
-current quotes, route that path in the web server to
-`https://query1.finance.yahoo.com/v8/finance/chart/<symbol>?<query>`, GET
-only; for Caddy:
-
-```
-handle_path /quote/* {
-	rewrite * /v8/finance/chart{uri}
-	reverse_proxy https://query1.finance.yahoo.com {
-		header_up Host {upstream_hostport}
-	}
-}
-```
-
-Without the route, quotes are shown as `digest` saved them. A market trading
-now gets a small dot after its name.
-
 ## Example
 
 ```sh
@@ -202,9 +178,7 @@ Node 24.
 npm ci
 npm test                 # the tool's tests
 npm run check            # type checks
-npm run build            # dist/ai-digest.mjs and web/dist
-npm run fixtures -w web  # made-up data for the website
-npm run dev -w web       # the website against that data
+npm run build            # tool/dist/ai-digest.mjs
 ```
 
 ## Building

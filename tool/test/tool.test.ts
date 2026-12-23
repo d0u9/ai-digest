@@ -17,6 +17,7 @@ import { zoned } from "../src/time.ts";
 import { loadConfig } from "../src/config.ts";
 import * as digest from "../src/digest.ts";
 import * as indexer from "../src/indexer.ts";
+import { fetchMarkets } from "../src/markets.ts";
 import * as notify from "../src/notify.ts";
 import type { Api, Item } from "../src/freshrss.ts";
 import * as pull from "../src/pull.ts";
@@ -502,17 +503,21 @@ test("notify POSTs once and fails on an error status", async () => {
   assert.deepEqual(seen, ["POST /ok?token=t0k", "POST /bad"]);
 });
 
-test("markets keep the day's values; the history is read back from the days before", () => {
-  const day = (date: string, value: number) => store.putMarkets({
-    version: 1, date, fetched_at: `${date}T06:00:00Z`,
-    rates: [{ base: "EUR", quote: "USD", as_of: date, value, history: [{ date: "2000-01-01", value: 9 }] }],
-    quotes: [],
-  });
-  day("2026-09-26", 1.1);
-  day("2026-09-27", 1.2);
-  assert.equal(read<{ rates: object[] }>(inRepo("markets", "2026-09", "27.json")).rates.some((r) => "history" in r), false);
-  assert.deepEqual(store.readMarkets("2026-09-27")!.rates[0]!.history,
-    [{ date: "2026-09-26", value: 1.1 }, { date: "2026-09-27", value: 1.2 }]);
+test("markets keep the newest value of each rate and quote, and no history", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url: string) => Response.json(url.includes("frankfurter")
+    ? { rates: { "2026-09-25": { USD: 1.2 }, "2026-09-24": { USD: 1.1 } } }
+    : { chart: { result: [{
+      meta: { currency: "USD", regularMarketPrice: 12, regularMarketTime: Date.parse("2026-09-25T20:00:00Z") / 1000 },
+      timestamp: ["2026-09-24", "2026-09-25"].map((d) => Date.parse(`${d}T14:00:00Z`) / 1000),
+      indicators: { quote: [{ close: [11, 12] }] },
+    }] } }));
+  const moment = zoned(Date.parse("2026-09-27T06:00:00Z"), "UTC");
+  store.putMarkets((await fetchMarkets({ rates: [{ base: "EUR", quote: "USD" }], quotes: [{ name: "Example Index", symbol: "^XYZ" }] }, moment, log))!);
+  const stored = store.readMarkets("2026-09-27")!;
+  assert.deepEqual(stored.rates, [{ base: "EUR", quote: "USD", as_of: "2026-09-25", value: 1.2 }]);
+  assert.deepEqual(stored.quotes, [{
+    name: "Example Index", symbol: "^XYZ", currency: "USD", as_of: "2026-09-25T20:00:00.000Z", value: 12, previous_close: 11,
+  }]);
 });
 
 test("archive rebases onto commits another host pushed, then pushes", async () => {

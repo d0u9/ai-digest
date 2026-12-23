@@ -203,13 +203,12 @@ A new state path adds its row here and to the README.
 ### Modules
 
 - `contract/` is data and rules only; `tool/test` reads it.
-- Bottom up: `shared/` imports neither `tool/` nor `web/`; `tool/` never
-  imports `web/`; of `web/`, only `fixtures/` imports `tool/`.
+- Bottom up: `shared/`, then `tool/`; `shared/` never imports `tool/`.
 - Within `tool/src`, `LAYERS` in `tool/test/rules.test.ts` gives every module its
   layer, and section 4 of the design its concern. A kind of source, step or
   collector imports only types from `config` and from its registry.
 - **Files written.** `store` and `archive` write `/data`; `pull`, `digest` and
-  `codex` `/spool`, which `archive` clears; `indexer` and `publish-web` `/web`.
+  `codex` `/spool`, which `archive` clears; `indexer` `/web`.
 - **Ownership table.** [OWNERSHIP.md](OWNERSHIP.md).
 
 ### Conventions
@@ -292,10 +291,7 @@ contract.
 
 ### Known violations
 
-- `web/` reads the format before the contract, so its pages do not work with
-  what `index` writes. Its page text is Chinese in the components, without locale
-  catalogs, and several `catch`es drop errors silently.
-- `archive`, `indexer`, `publish-web` and `digest` change files directly.
+- `archive`, `indexer` and `digest` change files directly.
 - `main` names every command and its options.
 - In code: service URLs, the mounts' default paths, the lists of HTML tags in
   `freshrss`, and the author of commits in `archive`.

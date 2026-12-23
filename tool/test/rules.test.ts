@@ -57,7 +57,6 @@ test("only listed modules change files or start programs", () => {
     "archive.ts: fs.copyFileSync", "archive.ts: fs.mkdirSync", "archive.ts: fs.rmSync", "archive.ts: spawnSync",
     "digest.ts: fs.rmSync",
     "indexer.ts: fs.rmSync", "indexer.ts: fs.utimesSync",
-    "publish-web.ts: fs.copyFileSync", "publish-web.ts: fs.cpSync", "publish-web.ts: fs.mkdirSync", "publish-web.ts: fs.renameSync", "publish-web.ts: fs.rmSync",
   ].sort());
 });
 
@@ -136,7 +135,7 @@ test("no two modules have the same function body or record shape", () => {
 test("no absolute path is in code but the mounts' defaults", () => {
   assert.deepEqual(found((node) => (ts.isStringLiteralLike(node) && /^\/[a-z][\w./-]*$/.test(node.text) ? node.text : undefined)), [
     // The mounts, each of which an environment variable moves.
-    "environment.ts: /app/web", "environment.ts: /config", "environment.ts: /data", "environment.ts: /secrets", "environment.ts: /spool", "environment.ts: /web",
+    "environment.ts: /config", "environment.ts: /data", "environment.ts: /secrets", "environment.ts: /spool", "environment.ts: /web",
     // Paths of a service's address, not of a file.
     "freshrss.ts: /accounts/ClientLogin", "freshrss.ts: /api/greader.php",
   ]);
@@ -167,7 +166,7 @@ const LAYERS = [
   ["parts.ts"],
   ["config.ts"],
   ["graph.ts"],
-  ["digest.ts", "indexer.ts", "notify.ts", "publish-web.ts", "pull.ts"],
+  ["digest.ts", "indexer.ts", "notify.ts", "pull.ts"],
   ["main.ts"],
 ];
 
@@ -191,20 +190,15 @@ test("modules import only downwards", () => {
     "archive.ts: ./config.ts", "check.ts: ./steps.ts", "freshrss.ts: ./sources.ts", "markets.ts: ./collect.ts", "reported.ts: ./steps.ts",
     "sift.ts: ./steps.ts", "steps.ts: ./config.ts", "weather.ts: ./collect.ts", "write.ts: ./steps.ts",
   ]);
-  assert.deepEqual(imports(true).filter((i) => /web\//.test(i)), []);
-  for (const name of ["types.ts", "yahoo.ts"]) assert.doesNotMatch(read(`shared/${name}`), /from "\.\.\/(tool|web)/);
-  for (const name of fs.readdirSync(path.join(repo, "web/src"))) assert.doesNotMatch(read(`web/src/${name}`), /from "[./]*tool\//, name);
+  for (const name of ["types.ts", "yahoo.ts"]) assert.doesNotMatch(read(`shared/${name}`), /from "\.\.\/tool/);
 });
 
 test("only listed files have text in another script than Latin", () => {
-  const files = ["AGENTS.md", "DESIGN.md", "Dockerfile", "OWNERSHIP.md", "README.md", ...["contract", "shared", "tool", "web"].flatMap((dir) =>
+  const files = ["AGENTS.md", "DESIGN.md", "Dockerfile", "OWNERSHIP.md", "README.md", ...["contract", "shared", "tool"].flatMap((dir) =>
     fs.readdirSync(path.join(repo, dir), { recursive: true, encoding: "utf8" }).map((name) => path.posix.join(dir, name)))];
   const other = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Arabic}]/u;
-  assert.deepEqual(files.filter((name) => !/node_modules|\/dist\/|fixtures\/data|^tool\/test\//.test(name) && /\.(ts|tsx|md|json|css|html|js)$|file$/.test(name)
-    && fs.statSync(path.join(repo, name)).isFile() && other.test(read(name))).sort(), [
-    "DESIGN.md", "web/index.html", "web/src/data.ts", "web/src/home.tsx", "web/src/main.tsx", "web/src/markets.tsx", "web/src/pages.tsx", "web/src/style.css",
-    "web/src/timeline.tsx", "web/src/today.tsx", "web/src/ui.tsx", "web/src/weather.tsx",
-  ]);
+  assert.deepEqual(files.filter((name) => !/node_modules|\/dist\/|^tool\/test\//.test(name) && /\.(ts|tsx|md|json|css|html|js)$|file$/.test(name)
+    && fs.statSync(path.join(repo, name)).isFile() && other.test(read(name))).sort(), []);
 });
 
 test("every owner in OWNERSHIP.md exists", () => {
@@ -226,10 +220,6 @@ test("no version changes unnoticed", () => {
   const packages = (file: string) => { const p = JSON.parse(read(file)) as Record<string, object | undefined>; return { ...p.dependencies, ...p.devDependencies }; };
   assert.deepEqual(packages("tool/package.json"), {
     entities: "^6.0.0", htmlparser2: "^10.0.0", "@types/node": "^24.0.0", ajv: "^8.20.0", esbuild: "^0.25.0", typescript: "^5.9.0",
-  });
-  assert.deepEqual(packages("web/package.json"), {
-    react: "^19.1.0", "react-dom": "^19.1.0", "@types/node": "^24.0.0", "@types/react": "^19.1.0", "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^5.0.0", typescript: "^5.9.0", vite: "^7.1.0",
   });
   assert.deepEqual([...new Set(read("Dockerfile").match(/node:[\w.-]+/g))], ["node:24-alpine"]);
 });

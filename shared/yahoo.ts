@@ -1,7 +1,6 @@
-// Yahoo Finance's chart endpoint, read the same way by the tool when a digest
-// runs and by the page when it asks for the current quotes (DESIGN 5.3).
+// Yahoo Finance's chart endpoint (DESIGN 5.3).
 
-import type { Markets, Series } from "./types.ts";
+import type { Markets } from "./types.ts";
 
 export interface YahooChart {
   chart: {
@@ -27,7 +26,7 @@ export function readChart(body: YahooChart, name: string, symbol: string): Marke
   const tz = meta.exchangeTimezoneName ?? "UTC";
   const day = (s: number) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(s * 1000));
   const closes = result.indicators.quote[0]?.close ?? [];
-  const history: Series = (result.timestamp ?? []).flatMap((t, i) => {
+  const history = (result.timestamp ?? []).flatMap((t, i) => {
     const value = closes[i];
     return typeof value === "number" ? [{ date: day(t), value }] : [];
   });
@@ -40,15 +39,5 @@ export function readChart(body: YahooChart, name: string, symbol: string): Marke
   const before = history.filter((h) => h.date !== today).at(-1);
   const regular = meta.currentTradingPeriod?.regular;
   const session = regular && { start: new Date(regular.start * 1000).toISOString(), end: new Date(regular.end * 1000).toISOString() };
-  return { name, symbol, currency: meta.currency ?? null, as_of: asOf, value, previous_close: before?.value ?? null, history, ...(session && { session }) };
-}
-
-/**
- * Whether a quote's market is trading at `now`: inside the day's regular
- * session, and the price is recent, which a holiday's session is not.
- */
-export function trading(q: Markets["quotes"][number], now: number): boolean {
-  if (!q.session) return false;
-  return Date.parse(q.session.start) <= now && now < Date.parse(q.session.end)
-    && now - Date.parse(q.as_of) < 30 * 60_000;
+  return { name, symbol, currency: meta.currency ?? null, as_of: asOf, value, previous_close: before?.value ?? null, ...(session && { session }) };
 }

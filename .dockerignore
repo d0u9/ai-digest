@@ -1,6 +1,5 @@
 **/node_modules
 **/dist
-web/fixtures/data
 .git
 .github
 **/.DS_Store

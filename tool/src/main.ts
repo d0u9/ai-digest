@@ -14,7 +14,6 @@ import { object } from "./fields.ts";
 import * as indexer from "./indexer.ts";
 import type { Logger } from "./logger.ts";
 import * as notify from "./notify.ts";
-import * as publishWeb from "./publish-web.ts";
 import * as pull from "./pull.ts";
 import { type LogSettings, logSettings, stderrLogger } from "./stderr-log.ts";
 
@@ -27,7 +26,6 @@ const USAGE = `usage: ai-digest <command> [options]
   archive [--no-push | --require-push] commit the spool to the data repository and push
   index               publish the data repository's digests as the news data contract says
   notify --url U      POST to U that data/index.json may have changed
-  publish-web         copy the pages into the web root
   --version`;
 
 export async function main(argv: string[]): Promise<void> {
@@ -74,9 +72,8 @@ export async function main(argv: string[]): Promise<void> {
       }
       return configured((log, config) => archive.run(log, config, !values["no-push"], values["require-push"]));
     case "index": return configured(indexer.run);
-    // These two have no configuration mounted.
+    // It has no configuration mounted.
     case "notify": return notify.run(logger(object(logSettings)("log", {}, {})), need("url"));
-    case "publish-web": return publishWeb.run(logger(object(logSettings)("log", {}, {})));
     default:
       throw new Failure(`unknown command ${JSON.stringify(command ?? "")}\n${USAGE}`);
   }

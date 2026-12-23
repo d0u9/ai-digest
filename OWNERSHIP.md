@@ -26,5 +26,5 @@ exists" in `tool/test/rules.test.ts` checks the middle column.
 | Define what readers of the published news get | `contract/` | A format described in a reader |
 | Write or delete a published news file | `publish` and `sweep` in `tool/src/indexer.ts` | Writing under `data/channels/` elsewhere |
 | Check published files against the contract | `contractProblems` in `tool/test/contract.ts` | A second validator |
-| Define a data format | `shared/types.ts` | A second type in `tool` or `web` |
-| Address and parse Yahoo charts | `shared/yahoo.ts` | A parser in `tool` or `web` |
+| Define a data format | `shared/types.ts` | A second type in `tool` |
+| Address and parse Yahoo charts | `shared/yahoo.ts` | A parser in `tool` |

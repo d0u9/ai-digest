@@ -10,7 +10,7 @@
   "check": {"min_quote": 5, "most_cut": 0.5},
   "codex": {"failure_tail": 4000, "drain_ms": 1000, "kill_after_ms": 5000},
   "weather": {"timeout_ms": 20000},
-  "markets": {"history_days": 35, "stored_days": 31, "timeout_ms": 20000},
+  "markets": {"history_days": 35, "timeout_ms": 20000},
   "notify": {"timeout_ms": 5000},
   "index": {"grace_hours": 24}
 }

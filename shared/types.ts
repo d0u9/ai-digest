@@ -1,7 +1,6 @@
-// The data formats, shared by the tool that writes them and the website that
-// reads them. See DESIGN.md section 5 (data repository) and 9.1 (website).
-// Types only: both sides import this with `import type`, so nothing here
-// exists at run time.
+// The data formats. See DESIGN.md section 5 (data repository) and 9 (published
+// data). Types only: import this with `import type`, so nothing here exists at
+// run time.
 
 /** Metadata of one article. No body is ever stored. */
 export interface Article {
@@ -118,25 +117,20 @@ export interface Weather {
   })[];
 }
 
-/** Which exchange rates and quotes the dashboard shows, from `markets`.
+/** Which exchange rates and quotes to save, from `markets`.
  * `symbol` is Yahoo Finance's, such as `^GSPC` or `000001.SS`. */
 export interface MarketsConfig {
   rates: { base: string; quote: string }[];
   quotes: { name: string; symbol: string }[];
 }
 
-/** One value a day, oldest first. */
-export type Series = { date: string; value: number }[];
-
-/** The rates and quotes when the day's digest ran, each with the month
- * before it for a trend line: the spool's `markets.json`, and the website's.
- * The data repository keeps the day's values only (StoredMarkets); `index`
- * rebuilds the history from the days before. */
+/** `markets/YYYY/MM/DD.json` (5.3): the rates and quotes when the day's digest
+ * ran. */
 export interface Markets {
   version: 1;
   date: string;
   fetched_at: string;
-  rates: { base: string; quote: string; as_of: string; value: number; history: Series }[];
+  rates: { base: string; quote: string; as_of: string; value: number }[];
   quotes: {
     name: string;
     symbol: string;
@@ -144,66 +138,9 @@ export interface Markets {
     as_of: string;
     value: number;
     previous_close: number | null;
-    history: Series;
     /** The regular session of the day the quote is from, when Yahoo gives it. */
     session?: { start: string; end: string };
   }[];
-}
-
-/** `markets/YYYY/MM/DD.json` (5.3): the day's values, without history. */
-export interface StoredMarkets extends Omit<Markets, "rates" | "quotes"> {
-  rates: Omit<Markets["rates"][number], "history">[];
-  quotes: Omit<Markets["quotes"][number], "history">[];
-}
-
-/** `data/index.json` on the website (9.1). */
-export interface SiteIndex {
-  version: 1;
-  generated_at: string;
-  users: string[];
-  months: { month: string; days: number; users: string[] }[];
-  latest: { date: string | null; weather: Weather | null; markets: Markets | null };
-  markets: MarketsConfig;
-  links: LinkGroup[];
-  clocks: Clock[];
-  holidays: HolidayRegion[];
-  /** Each configured person's dashboard, their own parts or the shared ones. */
-  dashboards: Record<string, {
-    weather: Place[];
-    links: LinkGroup[]; clocks: Clock[]; holidays: HolidayRegion[]; markets: MarketsConfig;
-  }>;
-}
-
-/** `data/months/YYYY-MM.json` on the website (9.1). */
-export interface Month {
-  version: 1;
-  month: string;
-  users: string[];
-  days: {
-    date: string;
-    weather: ({ name: string } & DailyWeather)[];
-    digests: Record<string, { selected: number; summary: string; top: string }>;
-  }[];
-}
-
-
-/** A group of links on the dashboard, from the configuration's `links`. */
-export interface LinkGroup {
-  title: string;
-  items: { name: string; url: string }[];
-}
-
-/** A clock on the dashboard, from the configuration's `clocks`. */
-export interface Clock {
-  name: string;
-  timezone: string;
-}
-
-/** Whose public holidays the dashboard lists, from `holidays`. */
-export interface HolidayRegion {
-  name: string;
-  country: string;
-  region?: string;
 }
 
 // ---- the published news data (contract/README.md) ------------------------------

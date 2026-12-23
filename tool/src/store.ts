@@ -4,7 +4,7 @@
 //     pulls/YYYY/MM/DD/<user>.jsonl      what became of each in a person's run
 //     digests/YYYY/MM/DD/<user>.json     a person's digest, articles by ID
 //     weather/YYYY/MM/DD.json            the day's weather
-//     markets/YYYY/MM/DD.json            the day's rates and quotes, no history
+//     markets/YYYY/MM/DD.json            the day's rates and quotes
 //     prompts/<sha256>.md                every distinct prompt, once
 //
 // Each kind of data has its own tree and is written once; the article ID,
@@ -14,11 +14,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
-  ArticleRow, Digest, Markets, PullRow, PulledArticle, Series, StoredDigest, StoredMarkets, Weather,
+  ArticleRow, Digest, Markets, PullRow, PulledArticle, StoredDigest, Weather,
 } from "../../shared/types.ts";
 import { dirs } from "./environment.ts";
 import { readJson, readJsonl, writeJson, writeJsonl } from "./files.ts";
-import { defaultOf } from "./defaults.ts";
 import type { Logger } from "./logger.ts";
 
 const root = (): string => dirs.data;
@@ -86,14 +85,8 @@ export function putWeather(weather: Weather): void {
   writeJson(dayFile("weather", weather.date, ".json"), weather);
 }
 
-/** The day's values only: the history is the days before, read back. */
 export function putMarkets(markets: Markets): void {
-  const stored: StoredMarkets = {
-    ...markets,
-    rates: markets.rates.map(({ history: _h, ...r }) => r),
-    quotes: markets.quotes.map(({ history: _h, ...q }) => q),
-  };
-  writeJson(dayFile("markets", markets.date, ".json"), stored);
+  writeJson(dayFile("markets", markets.date, ".json"), markets);
 }
 
 export function promptFile(sha: string): string {
@@ -170,29 +163,6 @@ export function readWeather(date: string): Weather | null {
   return readJson<Weather>(dayFile("weather", date, ".json"));
 }
 
-export function readStoredMarkets(date: string): StoredMarkets | null {
-  return readJson<StoredMarkets>(dayFile("markets", date, ".json"));
-}
-
-/** A day's markets with each value's history: its value on each of the
- * days before, up to `stored_days` of them, oldest first, then this one. */
 export function readMarkets(date: string): Markets | null {
-  const day = readStoredMarkets(date);
-  if (!day) return null;
-  const before = dates("markets", ".json").filter((d) => d <= date).slice(-defaultOf<number>("markets", "stored_days"))
-    .flatMap((d) => (d === date ? [day] : [readStoredMarkets(d)!]));
-  const series = (value: (m: StoredMarkets) => number | undefined): Series =>
-    before.flatMap((m) => {
-      const v = value(m);
-      return v === undefined ? [] : [{ date: m.date, value: v }];
-    });
-  return {
-    ...day,
-    rates: day.rates.map((r) => ({
-      ...r, history: series((m) => m.rates.find((x) => x.base === r.base && x.quote === r.quote)?.value),
-    })),
-    quotes: day.quotes.map((q) => ({
-      ...q, history: series((m) => m.quotes.find((x) => x.symbol === q.symbol)?.value),
-    })),
-  };
+  return readJson<Markets>(dayFile("markets", date, ".json"));
 }

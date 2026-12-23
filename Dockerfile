@@ -1,19 +1,17 @@
 # ai-digest: see DESIGN.md. Built for linux/amd64 and linux/arm64.
 
-# Pages and the bundled tool are the same for every architecture: build them
-# once, natively, not under emulation.
+# The bundled tool is the same for every architecture: build it once, natively,
+# not under emulation.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 # git for the tests of the archive step.
 RUN apk add --no-cache git
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY tool/package.json tool/
-COPY web/package.json web/
 RUN npm ci --no-audit --no-fund
 COPY contract contract
 COPY shared shared
 COPY tool tool
-COPY web web
 # The tests compare these with the code.
 COPY AGENTS.md DESIGN.md OWNERSHIP.md README.md Dockerfile ./
 RUN npm test --workspace tool && npm run build
@@ -46,7 +44,6 @@ COPY --from=codex /codex /usr/local/bin/codex
 RUN codex --version
 COPY --from=build /src/tool/dist/ai-digest.mjs /app/ai-digest.mjs
 COPY --from=build /src/tool/assets /app/assets
-COPY --from=build /src/web/dist /app/web
 
 # The container runs as the deploying user's uid (compose `user:`), which has
 # no home here; codex keeps its login in the mounted /codex.
